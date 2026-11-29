@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useDados } from '../dados.jsx'
-import { dataPt, idade, normalizar } from '../util.js'
+import { SEXOS, dataPt, descarregarCSV, hojeISO, idade, normalizar } from '../util.js'
 import { Aguardar, Cabecalho } from './comum.jsx'
 
 export default function Socios() {
@@ -33,6 +33,14 @@ function Lista() {
   return (
     <>
       <Cabecalho titulo="Sócios" descricao={`${visiveis.length} de ${socios.length} sócios`}>
+        <button
+          className="btn"
+          onClick={() => exportar(visiveis, planoPorId)}
+          disabled={visiveis.length === 0}
+          title="Descarrega os sócios mostrados (com os filtros atuais) num ficheiro que abre no Excel"
+        >
+          Exportar para Excel
+        </button>
         <Link to="/socios/novo" className="btn btn-primario">Novo sócio</Link>
       </Cabecalho>
 
@@ -94,4 +102,24 @@ function Lista() {
       )}
     </>
   )
+}
+
+/** Exporta os socios mostrados (respeita pesquisa e filtros) com todos os dados da ficha. */
+function exportar(lista, planoPorId) {
+  const plano = (s) => planoPorId[s.planoId]
+  descarregarCSV(`socios-${hojeISO()}.csv`, [
+    { titulo: 'Nome', valor: (s) => s.nome },
+    { titulo: 'NIF', valor: (s) => s.nif },
+    { titulo: 'Sexo', valor: (s) => SEXOS[s.sexo] ?? '' },
+    { titulo: 'Data de nascimento', valor: (s) => dataPt(s.dataNascimento) },
+    { titulo: 'Idade', valor: (s) => idade(s.dataNascimento) },
+    { titulo: 'Morada', valor: (s) => s.morada },
+    { titulo: 'Localidade', valor: (s) => s.localidade },
+    { titulo: 'Plano', valor: (s) => plano(s)?.nome ?? '' },
+    { titulo: 'Preço mensal (€)', valor: (s) => (plano(s) ? plano(s).precoMensal / 100 : '') },
+    { titulo: 'Estado', valor: (s) => (s.estado === 'ATIVO' ? 'Ativo' : 'Inativo') },
+    { titulo: 'Sócio desde', valor: (s) => dataPt(s.dataEntrada) },
+    { titulo: 'Data de saída', valor: (s) => (s.dataSaida ? dataPt(s.dataSaida) : '') },
+    { titulo: 'Notas', valor: (s) => s.notas },
+  ], lista)
 }

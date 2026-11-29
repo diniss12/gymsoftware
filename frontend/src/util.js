@@ -77,3 +77,29 @@ export const mesCurto = (mes) => `${MESES[Number(mes.slice(5, 7)) - 1].slice(0, 
 
 // As regras de pagamento (meses devidos, prazos, atrasos) vivem no backend:
 // backend/regras.py, a mesma definicao para o ecra e para o chat.
+
+// ================================================================ exportar
+/**
+ * Descarrega um CSV que o Excel (configuracao portuguesa) abre diretamente:
+ * separador ";", BOM UTF-8 (sem ele o Excel estraga os acentos) e quebras de
+ * linha CRLF. Valores que comecam por = + - @ levam um apostrofo a frente, para
+ * o Excel nao os executar como formulas (injecao de CSV).
+ * colunas: [{ titulo, valor: (linha) => texto|numero }]
+ */
+export function descarregarCSV(nomeFicheiro, colunas, linhas) {
+  const celula = (v) => {
+    if (v === null || v === undefined) return ''
+    let t = typeof v === 'number' ? String(v).replace('.', ',') : String(v)
+    if (/^[=+\-@]/.test(t)) t = `'${t}`
+    return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+  }
+  const texto = [colunas.map((c) => celula(c.titulo)), ...linhas.map((l) => colunas.map((c) => celula(c.valor(l))))]
+    .map((linha) => linha.join(';'))
+    .join('\r\n')
+  const url = URL.createObjectURL(new Blob(['﻿' + texto], { type: 'text/csv;charset=utf-8' }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: nomeFicheiro })
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
