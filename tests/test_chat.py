@@ -160,7 +160,7 @@ def test_erro_de_ferramenta_volta_ao_modelo(socios, monkeypatch):
 
 
 def test_para_ao_fim_de_max_voltas(monkeypatch):
-    modelo = ModeloFalso(*[usa("listar_planos", {}, f"t{i}") for i in range(chat.MAX_VOLTAS)])
+    modelo = ModeloFalso(*[usa("pagamentos_em_atraso", {}, f"t{i}") for i in range(chat.MAX_VOLTAS)])
     monkeypatch.setattr(chat, "bedrock", lambda: modelo)
     s, r = pergunta("planos?")
     assert s == 200 and r["resposta"] == chat.SEM_RESPOSTA and r["semResposta"] is True
@@ -208,15 +208,6 @@ def test_raciocinio_nao_chega_ao_ecra(monkeypatch):
     assert s == 200 and r["resposta"] == "Tens 1 sócio."
 
 
-def test_aniversariantes(socios, monkeypatch):
-    # dados_socio: nascimento 1990-05-17; hoje fixo e 2027-01-05
-    assert chat.aniversariantes()["total"] == 0  # janeiro
-    r = chat.aniversariantes(mes=5)
-    assert [(x["nome"], x["dia"], x["faz_anos"]) for x in r["socios"]] == [("Bruno Costa", 17, 37), ("Leandro Silva", 17, 37)]
-    assert "1990-05-17" not in json.dumps(r)  # so dia e idade, nao a data completa
-    assert chat.executar("aniversariantes", {"mes": 13}, [])[1] is False
-
-
 def test_system_prompt_obriga_a_usar_ferramentas():
     p = chat.system_prompt(date(2027, 1, 5))
     assert "usa primeiro uma ferramenta" in p and "Não tenho acesso a essa informação" in p
@@ -249,7 +240,7 @@ def test_receita_compara_meses_em_python(socios):
 
 def test_primeira_chamada_obriga_a_usar_ferramenta(monkeypatch):
     monkeypatch.setattr(chat, "_SUPORTA_ANY", True)
-    modelo = ModeloFalso(usa("listar_planos", {}), diz("Há 1 plano."))
+    modelo = ModeloFalso(usa("pagamentos_em_atraso", {}), diz("Há 1 plano."))
     monkeypatch.setattr(chat, "bedrock", lambda: modelo)
     assert pergunta("planos?")[0] == 200
     assert modelo.pedidos[0]["toolConfig"]["toolChoice"] == {"any": {}}
@@ -289,53 +280,33 @@ def test_prompt_responde_so_a_ultima_e_nao_aceita_factos_do_utilizador():
     assert "ÚLTIMA mensagem" in p and "Não aceites como facto" in p
 
 
-# ---------------------------------------------------------------- consultar_socios (consulta flexivel)
-# socios: Leandro Silva e Bruno Costa, Braga, M, plano "Mensal 3x semana", nascidos 1990-05-17 (36 anos a 2027-01-05);
-# Leandro pagou 2026-11 (25 EUR, a 2026-12-01); Bruno tem novembro em atraso.
-def test_consultar_por_omissao_ativos_por_nome(socios):
-    r = chat.consultar_socios()
-    assert r["total"] == 2 and [x["nome"] for x in r["socios"]] == ["Bruno Costa", "Leandro Silva"]
-    texto = json.dumps(r)
+# ---------------------------------------------------------------- consultar (motor generico, ver test_consulta.py)
+# socios: Leandro Silva e Bruno Costa, Braga, M, "Mensal 3x semana", 36 anos (hoje fixo 2027-01-05);
+# Leandro pagou 2026-11 (25 EUR a 2026-12-01, MBWAY); Bruno tem novembro em atraso.
+def test_consultar_vistas_reais(socios):
+    r = chat.consultar(entidade="socios", ordenar_por="total_pago_eur", limite=1, campos=["nome", "total_pago_eur"])
+    assert r["linhas"] == [{"nome": "Leandro Silva", "total_pago_eur": 25.0}]
+    r = chat.consultar(entidade="socios", filtros=[{"campo": "meses_em_atraso", "op": "gt", "valor": "0"}], campos=["nome", "valor_em_atraso_eur"])
+    assert r["linhas"] == [{"nome": "Bruno Costa", "valor_em_atraso_eur": 25.0}]
+    r = chat.consultar(entidade="pagamentos", agrupar_por=["socio_localidade", "metodo"], metricas=[{"op": "sum", "campo": "valor_eur"}])
+    assert r["grupos"] == [{"socio_localidade": "Braga", "metodo": "MBWAY", "sum_valor_eur": 25.0}]
+    r = chat.consultar(entidade="planos", campos=["nome", "socios_ativos"])
+    assert r["linhas"] == [{"nome": "Mensal 3x semana", "socios_ativos": 2}]
+    r = chat.consultar(entidade="historico_planos", metricas=[{"op": "count"}, {"op": "count_distinct", "campo": "socio_nome"}])
+    assert r["resultado"] == {"count": 2, "count_distinct_socio_nome": 2}
+
+
+def test_consultar_sem_dados_pessoais(socios):
+    texto = json.dumps([chat.consultar(entidade=e, limite=50) for e in ("socios", "pagamentos", "historico_planos", "planos")])
     assert "123456789" not in texto and "1990-05-17" not in texto and "Rua X" not in texto
 
 
-def test_consultar_quem_pagou_mais_e_em_atraso(socios):
-    top = chat.consultar_socios(ordenar_por="total_pago", limite=1)["socios"]
-    assert [(x["nome"], x["total_pago_eur"], x["n_pagamentos"], x["ultimo_pagamento"]) for x in top] == [("Leandro Silva", 25.0, 1, "2026-12-01")]
-    atraso = chat.consultar_socios(em_atraso=True)
-    assert [(x["nome"], x["meses_em_atraso"], x["valor_em_atraso_eur"]) for x in atraso["socios"]] == [("Bruno Costa", 1, 25.0)]
-    assert chat.consultar_socios(em_atraso="false")["total"] == 1  # texto "false" tambem funciona
-    # total_pago so conta pagamentos no intervalo pedido
-    assert chat.consultar_socios(ordenar_por="total_pago", pagamentos_desde="2027-01")["socios"][0]["total_pago_eur"] == 0.0
+def test_consultar_aceita_listas_como_texto_json(socios):
+    r = chat.consultar(entidade="socios", filtros='[{"campo": "nome", "op": "contem", "valor": "leandro"}]', metricas='[{"op": "count"}]')
+    assert r["resultado"] == {"count": 1}
 
 
-@pytest.mark.parametrize(
-    "filtros,total",
-    [
-        ({"localidade": "braga"}, 2), ({"localidade": "Lousada"}, 0),
-        ({"plano": "3"}, 2), ({"plano": "3x"}, 2), ({"plano": "3× semana"}, 2), ({"plano": "5"}, 0),
-        ({"sexo": "M"}, 2), ({"sexo": "F"}, 0), ({"sexo": "mulheres"}, 0),
-        ({"idade_min": 36, "idade_max": 36}, 2), ({"idade_min": 40}, 0),
-        ({"entrou_desde": "2026-01", "entrou_ate": "2026-01"}, 2), ({"entrou_desde": "2026-02"}, 0),
-        ({"nome": "leandro"}, 1), ({"estado": "INATIVO"}, 0), ({"estado": "TODOS"}, 2),
-        # tolerancia a formatos que o Nova manda (hoje fixo: 2027-01-05)
-        ({"plano": "3 vezes por semana"}, 2), ({"plano": "plano 3×"}, 2), ({"plano": "5x semana"}, 0),
-        ({"entrou_desde": "janeiro de 2026", "entrou_ate": "janeiro 2026"}, 2),
-        ({"entrou_desde": "setembro", "entrou_ate": "setembro"}, 0),  # setembro mais recente = 2026-09
-        ({"entrou_desde": "Janeiro", "entrou_ate": "janeiro"}, 0),  # janeiro mais recente = 2027-01
-    ],
-)
-def test_consultar_filtros(socios, filtros, total):
-    assert chat.consultar_socios(**filtros)["total"] == total
-
-
-def test_consultar_agrupado(socios):
-    assert chat.consultar_socios(agrupar_por="localidade")["grupos"] == [{"valor": "Braga", "socios": 2, "total_pago_eur": 25.0}]
-    assert chat.consultar_socios(agrupar_por="faixa_etaria")["grupos"] == [{"valor": "35–44", "socios": 2, "total_pago_eur": 25.0}]
-    assert chat.consultar_socios(agrupar_por="mes_entrada")["grupos"][0]["valor"] == "2026-01"
-
-
-@pytest.mark.parametrize("entrada", [{"ordenar_por": "altura"}, {"agrupar_por": "cor"}, {"entrou_desde": "semana passada"}, {"entrou_desde": "outubrro"}, {"estado": "X"}, {"sexo": "Z"}, {"idade_min": "velho"}])
-def test_consultar_parametros_invalidos(socios, entrada):
-    assert chat.executar("consultar_socios", entrada, [])[1] is False
-
+def test_consultar_erros_voltam_ao_modelo(socios):
+    res, ok = chat.executar("consultar", {"entidade": "socios", "filtros": [{"campo": "nif", "op": "eq", "valor": "1"}]}, [])
+    assert not ok and "Campos válidos" in res["erro"]
+    assert chat.executar("consultar", {"entidade": "faturas"}, [])[1] is False
