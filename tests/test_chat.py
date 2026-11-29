@@ -310,3 +310,11 @@ def test_consultar_erros_voltam_ao_modelo(socios):
     res, ok = chat.executar("consultar", {"entidade": "socios", "filtros": [{"campo": "nif", "op": "eq", "valor": "1"}]}, [])
     assert not ok and "Campos válidos" in res["erro"]
     assert chat.executar("consultar", {"entidade": "faturas"}, [])[1] is False
+
+
+def test_consultar_meses_por_pagar(socios):
+    # hoje fixo 2027-01-05: Leandro deve dez (no prazo) e jan; Bruno deve nov (atraso), dez e jan
+    r = chat.consultar(entidade="socios", filtros=[{"campo": "meses_por_pagar", "op": "contem", "valor": "2026-11"}], campos=["nome", "meses_por_pagar", "valor_por_pagar_eur"])
+    assert r["linhas"] == [{"nome": "Bruno Costa", "meses_por_pagar": "2026-11, 2026-12, 2027-01", "valor_por_pagar_eur": 75.0}]
+    r = chat.consultar(entidade="socios", ordenar_por="nome", ordem="asc", campos=["nome", "n_meses_por_pagar"])
+    assert r["linhas"] == [{"nome": "Bruno Costa", "n_meses_por_pagar": 3}, {"nome": "Leandro Silva", "n_meses_por_pagar": 2}]

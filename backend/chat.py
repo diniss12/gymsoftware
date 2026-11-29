@@ -258,6 +258,9 @@ def _vistas() -> dict[str, list[dict]]:
             "ultimo_pagamento": max((p["dataPagamento"] for p in pags), default=None),
             "meses_em_atraso": len(sit["emAtraso"]),
             "valor_em_atraso_eur": eur(sum(d["valor"] for d in sit["emAtraso"])),
+            "meses_por_pagar": ", ".join(d["mes"] for d in sit["emAtraso"] + sit["dentroDoPrazo"]),
+            "n_meses_por_pagar": len(sit["emAtraso"]) + len(sit["dentroDoPrazo"]),
+            "valor_por_pagar_eur": eur(sum(d["valor"] for d in sit["emAtraso"] + sit["dentroDoPrazo"])),
             "mes_aniversario": int(s["dataNascimento"][5:7]),
             "dia_aniversario": int(s["dataNascimento"][8:10]),
         }
@@ -331,6 +334,8 @@ Exemplos:
 - mulheres no plano 3x: {{"entidade":"socios","filtros":[{{"campo":"sexo","op":"eq","valor":"F"}},{{"campo":"vezes_por_semana","op":"eq","valor":"3"}}],"metricas":[{{"op":"count"}}]}}
 - nomes de quem entrou em setembro: {{"entidade":"socios","filtros":[{{"campo":"socio_desde","op":"eq","valor":"setembro"}}],"campos":["nome","socio_desde"],"limite":50}}
 - recebido por método este ano: {{"entidade":"pagamentos","filtros":[{{"campo":"data_pagamento","op":"eq","valor":"este ano"}}],"agrupar_por":["metodo"],"metricas":[{{"op":"sum","campo":"valor_eur"}},{{"op":"count"}}]}}
+- quem ainda não pagou novembro: {{"entidade":"socios","filtros":[{{"campo":"meses_por_pagar","op":"contem","valor":"2026-11"}}],"campos":["nome"],"limite":50}}
+- total recebido desde sempre: {{"entidade":"pagamentos","metricas":[{{"op":"sum","campo":"valor_eur"}},{{"op":"count"}}]}}
 - idade média por sexo: {{"entidade":"socios","agrupar_por":["sexo"],"metricas":[{{"op":"avg","campo":"idade"}}]}}
 - aniversariantes deste mês: {{"entidade":"socios","filtros":[{{"campo":"mes_aniversario","op":"eq","valor":"<mês atual>"}}],"ordenar_por":"dia_aniversario","ordem":"asc","campos":["nome","dia_aniversario","idade"]}}"""
 
@@ -466,6 +471,8 @@ Regras:
 - Respostas curtas e diretas, só com a resposta final, sem etiquetas XML (nada de <response> ou <thinking>). Listas só quando há várias linhas.
 - "Sócios" e "clientes" são a mesma coisa. Para perguntas sobre dados (quantos, quais, somas, médias, rankings, por localidade, por plano, por mês...) usa consultar; para encontrar um sócio pelo nome antes de propor um pagamento, usa procurar_socio.
 - Os números de consultar (total_registos, contagens, somas, médias) já vêm calculados: usa-os tal como vêm.
+- Usa a ferramenta receita só para receita prevista vs recebida por mês; para tudo o resto (por método, por localidade, por sócio, totais desde sempre) usa consultar com a entidade pagamentos.
+- Cada pergunta é independente: não apliques filtros (mês, localidade...) de perguntas anteriores, a não ser que o utilizador o peça claramente ("e em outubro?").
 - Se uma ferramenta devolver um erro, tenta resolver com outra ferramenta antes de pedir mais informação ao utilizador. Meses no formato AAAA-MM; quando o utilizador diz só o mês (ex.: "junho"), é a ocorrência mais recente desse mês até ao mês seguinte ao atual.
 - Para registar um pagamento: procura o sócio com procurar_socio; se houver mais do que um com esse nome, pergunta qual. Se não souberes o método (MB WAY ou dinheiro), pergunta. Depois usa propor_pagamento. Nunca digas que o pagamento ficou registado: diz que preparaste o registo e que falta confirmar no cartão abaixo.
 - Não consegues inscrever sócios, editar fichas, mudar planos nem apagar dados: indica o ecrã da aplicação onde se faz isso (ex.: "Sócios → Novo sócio").

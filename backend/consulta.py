@@ -21,13 +21,15 @@ MAX_LINHAS = 50
 # tipo de cada campo: texto | numero | data (AAAA-MM-DD) | mes (AAAA-MM) | bool | enum
 CATALOGO = {
     "socios": {
-        "descricao": "Um registo por sócio (cliente). Por omissão só ATIVOS; para incluir inativos filtra o campo estado.",
+        "descricao": "Um registo por sócio (cliente). Por omissão só ATIVOS; para incluir inativos filtra o campo estado. "
+                     "meses_por_pagar lista os meses ainda não pagos (em atraso ou ainda no prazo), ex.: '2026-11, 2026-12'.",
         "campos": {
             "socio_id": "texto", "nome": "texto", "estado": ("enum", ["ATIVO", "INATIVO"]), "sexo": ("enum", ["M", "F"]),
             "plano": "texto", "vezes_por_semana": "numero", "preco_mensal_eur": "numero", "localidade": "texto",
             "idade": "numero", "faixa_etaria": ("enum", ["< 18", "18–24", "25–34", "35–44", "45–54", "55–64", "65+"]),
             "socio_desde": "data", "data_saida": "data", "total_pago_eur": "numero", "n_pagamentos": "numero",
             "ultimo_pagamento": "data", "meses_em_atraso": "numero", "valor_em_atraso_eur": "numero",
+            "meses_por_pagar": "texto", "n_meses_por_pagar": "numero", "valor_por_pagar_eur": "numero",
             "mes_aniversario": "numero", "dia_aniversario": "numero",
         },
     },
