@@ -36,8 +36,8 @@ from validacao import ErroApi, normalizar
 logger = Logger()
 app = APIGatewayHttpResolver()
 
-MODELO = os.environ.get("MODEL_ID", "eu.amazon.nova-lite-v1:0")
-LIMITE_DIA = int(os.environ.get("CHAT_LIMITE_DIA", "50"))  # travao de custos
+MODELO = os.environ.get("MODEL_ID", "eu.amazon.nova-pro-v1:0")
+LIMITE_DIA = int(os.environ.get("CHAT_LIMITE_DIA", "30"))  # travao de custos
 MAX_VOLTAS = 5  # chamadas ao modelo por pergunta (cada ferramenta usada = +1)
 MAX_MENSAGENS = 20  # historico enviado ao modelo
 MAX_TEXTO = 2000  # caracteres por mensagem

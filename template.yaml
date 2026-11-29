@@ -11,11 +11,13 @@ Parameters:
     Type: String
     # Perfil de inferencia da UE (dados processados na Europa). Trocar de modelo
     # e so mudar isto: o chat usa a Converse API, igual para todos os modelos.
-    Default: eu.amazon.nova-lite-v1:0
+    # Nova Pro: o Lite acertava ~13/21 perguntas de teste (parametros mal
+    # montados, invencoes). Voltar ao Lite = eu.amazon.nova-lite-v1:0 + amazon.nova-lite-v1:0.
+    Default: eu.amazon.nova-pro-v1:0
   ChatFoundationModel:
     Type: String
     # Modelo base por tras do perfil (o IAM exige permissao nos dois).
-    Default: amazon.nova-lite-v1:0
+    Default: amazon.nova-pro-v1:0
 
 Globals:
   Function:
@@ -172,7 +174,7 @@ Resources:
         Variables:
           TABLE_NAME: !Ref Table
           MODEL_ID: !Ref ChatModelId
-          CHAT_LIMITE_DIA: "50"          # travao de custos: perguntas por dia
+          CHAT_LIMITE_DIA: "30"          # travao de custos: perguntas por dia (Pro custa varias vezes o Lite)
           POWERTOOLS_SERVICE_NAME: gymsoftware-chat
           POWERTOOLS_LOG_LEVEL: INFO
       Policies:
