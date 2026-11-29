@@ -1,4 +1,4 @@
-import { fetchAuthSession } from 'aws-amplify/auth'
+import { fetchAuthSession, signOut } from 'aws-amplify/auth'
 
 const BASE = import.meta.env.VITE_API_URL
 
@@ -9,7 +9,13 @@ const BASE = import.meta.env.VITE_API_URL
  */
 export async function api(caminho, { method = 'GET', body } = {}) {
   const { tokens } = await fetchAuthSession()
-  if (!tokens?.accessToken) throw new Error('Sessão expirada. Volta a entrar.')
+  if (!tokens?.accessToken) {
+    // O refresh token expirou (maximo de 12 h desde o login, ver template.yaml):
+    // limpa a sessao e recarrega, o que leva ao ecra de login.
+    await signOut().catch(() => {})
+    window.location.reload()
+    throw new Error('Sessão expirada. Volta a entrar.')
+  }
 
   const res = await fetch(BASE + caminho, {
     method,

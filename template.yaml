@@ -89,7 +89,17 @@ Resources:
         - ALLOW_USER_SRP_AUTH           # password nunca viaja em claro
         - ALLOW_REFRESH_TOKEN_AUTH
       PreventUserExistenceErrors: ENABLED
-      EnableTokenRevocation: true
+      EnableTokenRevocation: true       # o "Sair" invalida o refresh token no servidor
+      # Sessao: tokens de 1 h; o refresh token (que os renova) dura no maximo
+      # 12 h desde o login, mesmo em uso continuo. A inatividade de 1 h e
+      # tratada no frontend (src/sessao.js).
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 12
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: hours
 
   # ------------------------------------------------------------------ API
   HttpApi:
@@ -174,7 +184,7 @@ Resources:
         Variables:
           TABLE_NAME: !Ref Table
           MODEL_ID: !Ref ChatModelId
-          CHAT_LIMITE_DIA: "30"          # travao de custos: perguntas por dia (Pro custa varias vezes o Lite)
+          CHAT_LIMITE_DIA: "300"         # travao de custos: perguntas por dia (o alerta de orcamento vigia o resto)
           POWERTOOLS_SERVICE_NAME: gymsoftware-chat
           POWERTOOLS_LOG_LEVEL: INFO
       Policies:

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { fetchMFAPreference, getCurrentUser, signOut } from 'aws-amplify/auth'
 import Login, { ConfigurarMFA } from './Login.jsx'
+import { marcarAtividade, sessaoExpirada, vigiarAtividade } from './sessao.js'
 import { DadosProvider } from './dados.jsx'
 import Socios from './pages/Socios.jsx'
 import SocioFicha from './pages/SocioFicha.jsx'
@@ -16,12 +17,25 @@ export default function App() {
   // undefined = ainda a verificar sessao; null = sem sessao
   const [user, setUser] = useState(undefined)
   const [temMfa, setTemMfa] = useState(false)
+  const [aviso, setAviso] = useState('') // mostrado no ecra de login (ex.: sessao expirada)
+
+  const terminarPorInatividade = async () => {
+    try {
+      await signOut() // invalida tambem o refresh token no Cognito
+    } catch {
+      /* sem rede: a sessao local e apagada na mesma */
+    }
+    setAviso('A sessão terminou por inatividade. Entra de novo.')
+    setUser(null)
+  }
 
   // Sessao valida + MFA configurado. Sem MFA, a app obriga a configura-lo
   // antes de mostrar qualquer dado (o pool tem MFA "OPTIONAL": ver template).
   const verificar = async () => {
     try {
       const u = await getCurrentUser()
+      // Sessao guardada no browser mas sem atividade ha mais de 1 hora: pede login.
+      if (sessaoExpirada()) return terminarPorInatividade()
       const { enabled } = await fetchMFAPreference()
       setTemMfa(Boolean(enabled?.includes('TOTP')))
       setUser(u)
@@ -34,8 +48,21 @@ export default function App() {
     verificar()
   }, [])
 
+  // Com sessao iniciada, vigia a inatividade (1 hora: ver sessao.js).
+  useEffect(() => {
+    if (!user) return
+    return vigiarAtividade(terminarPorInatividade)
+  }, [user])
+
   if (user === undefined) return <div className="a-carregar">A carregar…</div>
-  if (user === null) return <Login onEntrar={verificar} />
+  if (user === null) {
+    const entrar = () => {
+      marcarAtividade() // o login acabado de fazer conta como atividade
+      setAviso('')
+      verificar()
+    }
+    return <Login onEntrar={entrar} aviso={aviso} />
+  }
 
   const sair = async () => {
     await signOut()

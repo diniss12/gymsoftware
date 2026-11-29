@@ -38,7 +38,7 @@ function mensagem(e) {
   }
 }
 
-export default function Login({ onEntrar }) {
+export default function Login({ onEntrar, aviso = '' }) {
   // passo: 'entrar' | 'nova' (1.o login) | 'mfa' (codigo da app) | 'esqueci' | 'codigo'
   const [passo, setPasso] = useState('entrar')
   const [email, setEmail] = useState('')
@@ -48,7 +48,7 @@ export default function Login({ onEntrar }) {
   const [codigo, setCodigo] = useState('')
   const [mfa, setMfa] = useState('')
   const [erro, setErro] = useState('')
-  const [info, setInfo] = useState('')
+  const [info, setInfo] = useState(aviso)
   const [aEnviar, setAEnviar] = useState(false)
 
   async function executar(fn) {
