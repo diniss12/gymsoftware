@@ -45,6 +45,7 @@ frontend/src/dados.jsx         # contexto com sócios + planos
 frontend/src/api.js            # fetch com Bearer accessToken; erros → Error(message)
 frontend/src/util.js           # formatação: euros/cêntimos, datas, idade, NIF, nomes de meses (SEM regras de pagamento: essas estão no regras.py)
 frontend/src/Assistente.jsx     # botão flutuante + barra lateral do chat (conversa mantém-se ao navegar)
+Exportar: na página Sócios, "Exportar para Excel" (CSV ; + BOM, valores com , ; " ou quebras de linha entre aspas, proteção contra fórmulas) e "Relatório PDF" (/socios/relatorio: página A4 com logo, resumo em texto, sócios por plano e tabela Nome/Sexo/NIF/Idade/Plano; o PDF é feito pela janela de impressão do browser, sem bibliotecas; @media print no styles.css). Ambos respeitam os filtros da lista.
 frontend/src/pages/            # Inicio (painel de atrasos), Socios, SocioForm, SocioFicha, Pagamentos (componentes usados na ficha), Estatisticas, Planos, comum (Aguardar/Cabecalho/Erro)
 
 Domínio e modelo de dados

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useDados } from '../dados.jsx'
-import { SEXOS, dataPt, descarregarCSV, hojeISO, idade, normalizar } from '../util.js'
+import { SEXOS, dataPt, descarregarCSV, filtrarSocios, hojeISO, idade } from '../util.js'
 import { Aguardar, Cabecalho } from './comum.jsx'
 
 export default function Socios() {
@@ -20,19 +20,19 @@ function Lista() {
   const [plano, setPlano] = useState('')
 
   // Pesquisa feita no browser: com ~300 socios e instantanea e nao gasta pedidos.
-  const visiveis = useMemo(() => {
-    const termo = normalizar(pesquisa.trim())
-    return socios.filter(
-      (s) =>
-        (!estado || s.estado === estado) &&
-        (!plano || s.planoId === plano) &&
-        (!termo || normalizar(s.nome).includes(termo) || s.nif.includes(termo)),
-    )
-  }, [socios, pesquisa, estado, plano])
+  const visiveis = useMemo(() => filtrarSocios(socios, { pesquisa, estado, plano }), [socios, pesquisa, estado, plano])
 
   return (
     <>
       <Cabecalho titulo="Sócios" descricao={`${visiveis.length} de ${socios.length} sócios`}>
+        <button
+          className="btn"
+          onClick={() => navigate('/socios/relatorio', { state: { pesquisa, estado, plano } })}
+          disabled={visiveis.length === 0}
+          title="Relatório com resumo e lista de sócios (com os filtros atuais), para imprimir ou guardar em PDF"
+        >
+          Relatório PDF
+        </button>
         <button
           className="btn"
           onClick={() => exportar(visiveis, planoPorId)}

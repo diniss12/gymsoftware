@@ -358,6 +358,53 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .proposta-registado { border-color: var(--text); }
 .proposta-cancelado { opacity: .7; }
 
+/* ------------------------------------------------------------------ relatorio (PDF)
+   No ecra parece uma folha A4; na impressao fica so a folha (sem menu nem assistente). */
+.relatorio-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+.relatorio-acoes .texto-ajuda { margin: 0 0 0 4px; }
+.relatorio {
+  max-width: 210mm; margin: 0 auto; padding: 16mm 15mm; background: #fff; color: #1c1c1e;
+  border: 1px solid var(--line); box-shadow: 0 2px 12px rgba(0,0,0,.06); font-size: 10pt;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.relatorio-cabecalho {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding-bottom: 14px; margin-bottom: 18px; border-bottom: 2px solid #1c1c1e;
+}
+.relatorio-logo { height: 34px; width: auto; filter: brightness(0); }
+.relatorio-meta { text-align: right; }
+.relatorio-meta h1 { font-size: 16pt; font-weight: 600; letter-spacing: -.01em; }
+.relatorio-meta p { color: #6c6c70; font-size: 9pt; margin-top: 2px; }
+.relatorio h2 { font-size: 11pt; font-weight: 600; margin: 18px 0 8px; }
+.relatorio-resumo p { line-height: 1.6; max-width: 70ch; }
+.relatorio-tabela { width: 100%; border-collapse: collapse; font-size: 9pt; }
+.relatorio-tabela th {
+  text-align: left; font-weight: 600; color: #6c6c70; padding: 6px 8px;
+  border-bottom: 1px solid #cfcfca; background: #f5f5f3;
+}
+.relatorio-tabela td { padding: 5px 8px; border-bottom: 1px solid #ececea; }
+.relatorio-tabela tbody tr:nth-child(even) td { background: #fafaf8; }
+.relatorio-tabela tfoot td { font-weight: 600; border-top: 1px solid #cfcfca; border-bottom: 0; }
+.relatorio-planos { max-width: 420px; margin-top: 12px; }
+.relatorio-tag { margin-left: 6px; font-size: 7.5pt; color: #6c6c70; border: 1px solid #cfcfca; border-radius: 3px; padding: 0 4px; }
+.relatorio-rodape { margin-top: 20px; padding-top: 8px; border-top: 1px solid #ececea; font-size: 8pt; color: #6c6c70; }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm 16mm;
+    @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8pt Inter, sans-serif; color: #6c6c70; }
+  }
+  body { background: #fff; }
+  .nav, .ia-botao, .ia-painel, .nao-imprimir { display: none !important; }
+  .wrap { width: auto; }
+  .conteudo { padding: 0; }
+  .relatorio { max-width: none; padding: 0; border: 0; box-shadow: none; }
+  .relatorio-tabela thead { display: table-header-group; } /* cabecalho repetido em cada pagina */
+  .relatorio-tabela tr { break-inside: avoid; }
+  .relatorio h2 { break-after: avoid; }
+}
+
 /* ------------------------------------------------------------------ telemovel */
 @media (max-width: 760px) {
   .nav .wrap { gap: 16px; }

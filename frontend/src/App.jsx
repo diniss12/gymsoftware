@@ -7,6 +7,7 @@ import { DadosProvider } from './dados.jsx'
 import Socios from './pages/Socios.jsx'
 import SocioFicha from './pages/SocioFicha.jsx'
 import SocioForm from './pages/SocioForm.jsx'
+import RelatorioSocios from './pages/RelatorioSocios.jsx'
 import Estatisticas from './pages/Estatisticas.jsx'
 import Planos from './pages/Planos.jsx'
 import Inicio from './pages/Inicio.jsx'
@@ -95,6 +96,7 @@ export default function App() {
             <Route path="/" element={<Inicio />} />
             <Route path="/socios" element={<Socios />} />
             <Route path="/socios/novo" element={<SocioForm />} />
+            <Route path="/socios/relatorio" element={<RelatorioSocios />} />
             <Route path="/socios/:id" element={<SocioFicha />} />
             <Route path="/socios/:id/editar" element={<SocioForm />} />
             <Route path="/estatisticas" element={<Estatisticas />} />

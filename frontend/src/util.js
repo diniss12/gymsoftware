@@ -91,7 +91,8 @@ export function descarregarCSV(nomeFicheiro, colunas, linhas) {
     if (v === null || v === undefined) return ''
     let t = typeof v === 'number' ? String(v).replace('.', ',') : String(v)
     if (/^[=+\-@]/.test(t)) t = `'${t}`
-    return /[;"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+    // Entre aspas tambem com virgula: o LibreOffice pode usar , e ; como separadores
+    return /[;,"\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
   }
   const texto = [colunas.map((c) => celula(c.titulo)), ...linhas.map((l) => colunas.map((c) => celula(c.valor(l))))]
     .map((linha) => linha.join(';'))
@@ -102,4 +103,15 @@ export function descarregarCSV(nomeFicheiro, colunas, linhas) {
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+}
+
+/** Filtro da lista de socios (pagina Socios e relatorio PDF usam o mesmo). */
+export function filtrarSocios(socios, { pesquisa = '', estado = 'ATIVO', plano = '' } = {}) {
+  const termo = normalizar(pesquisa.trim())
+  return socios.filter(
+    (s) =>
+      (!estado || s.estado === estado) &&
+      (!plano || s.planoId === plano) &&
+      (!termo || normalizar(s.nome).includes(termo) || s.nif.includes(termo)),
+  )
 }
