@@ -101,23 +101,6 @@ def procurar_socio(nome: str = "", **_) -> dict:
     }
 
 
-def listar_socios(estado: str = "ATIVO", **_) -> dict:
-    estado = (estado or "ATIVO").upper()
-    if estado not in ("ATIVO", "INATIVO", "TODOS"):
-        raise ErroApi(400, "estado tem de ser ATIVO, INATIVO ou TODOS.")
-    planos = _planos_por_id()
-    lista = [s for s in repo.listar_socios() if estado == "TODOS" or s["estado"] == estado]
-    return {
-        "estado": estado,
-        "total": len(lista),
-        "socios": [
-            {"socio_id": s["id"], "nome": s["nome"], "estado": s["estado"], "plano": planos.get(s.get("planoId"), {}).get("nome")}
-            for s in lista[:MAX_LISTA]
-        ],
-        "truncado": len(lista) > MAX_LISTA,
-    }
-
-
 def ficha_socio(socio_id: str = "", **_) -> dict:
     socio, periodos, pagamentos = _carregar_socio(socio_id)
     sit = regras.situacao(periodos, pagamentos, v.hoje().isoformat())
@@ -223,85 +206,160 @@ def receita(mes_inicio: str = "", mes_fim: str = "", **_) -> dict:
     }
 
 
-def resumo_socios(**_) -> dict:
-    socios = repo.listar_socios()
-    planos = _planos_por_id()
-    ativos = [s for s in socios if s["estado"] == "ATIVO"]
-    por_plano: dict[str, int] = {}
-    for s in ativos:
-        nome = planos.get(s.get("planoId"), {}).get("nome", "?")
-        por_plano[nome] = por_plano.get(nome, 0) + 1
-    hoje = v.hoje().isoformat()
-    meses = [regras.mes_anterior(hoje[:7], i) for i in range(11, -1, -1)]
-    return {
-        "ativos": len(ativos),
-        "inativos": len(socios) - len(ativos),
-        "ativos_por_plano": por_plano,
-        "por_mes": [
-            {
-                "mes": m,
-                "entradas": sum(1 for s in socios if s["dataEntrada"].startswith(m)),
-                "saidas": sum(1 for s in socios if (s.get("dataSaida") or "").startswith(m)),
-            }
-            for m in meses
-        ],
-    }
-
-
-def socios_por_localidade(localidade: str = "", **_) -> dict:
-    """Socios ATIVOS por localidade, agrupados como nas Estatisticas
-    (sem maiusculas/acentos: 'felgueiras' = 'Felgueiras')."""
-    grupos: dict[str, dict] = {}
-    for s in repo.listar_socios():
-        if s["estado"] != "ATIVO":
-            continue
-        nome_loc = (s.get("localidade") or "").strip() or "Sem localidade"
-        g = grupos.setdefault(normalizar(nome_loc), {"localidade": nome_loc, "socios": []})
-        g["socios"].append(s)
-    termo = normalizar((localidade or "").strip())
-    if not termo:
-        lista = sorted(grupos.values(), key=lambda g: -len(g["socios"]))
-        return {"total_ativos": sum(len(g["socios"]) for g in lista),
-                "por_localidade": [{"localidade": g["localidade"], "ativos": len(g["socios"])} for g in lista]}
-    escolhidos = [g for k, g in grupos.items() if termo == k] or [g for k, g in grupos.items() if termo in k]
-    socios = [s for g in escolhidos for s in g["socios"]]
-    return {
-        "procurado": localidade,
-        "localidades_encontradas": [g["localidade"] for g in escolhidos],
-        "total_ativos": len(socios),
-        "socios": [{"socio_id": s["id"], "nome": s["nome"]} for s in socios[:MAX_LISTA]],
-        "truncado": len(socios) > MAX_LISTA,
-    }
-
-
 def _idade(nascimento: str, hoje: date) -> int:
     """Anos completos (mesma regra que util.js/idade no frontend)."""
     y, m, d = int(nascimento[:4]), int(nascimento[5:7]), int(nascimento[8:10])
     return hoje.year - y - ((hoje.month, hoje.day) < (m, d))
 
 
-def idades(ordem: str = "mais_velhos", quantos=5, **_) -> dict:
-    """Idades dos socios ATIVOS: os mais velhos ou mais novos e a idade media
-    (como nas Estatisticas). Devolve a idade, nao a data de nascimento."""
-    if ordem not in ("mais_velhos", "mais_novos"):
-        raise ErroApi(400, "ordem tem de ser mais_velhos ou mais_novos.")
-    try:
-        quantos = max(1, min(10, int(quantos)))
-    except (TypeError, ValueError):
-        quantos = 5
+FAIXAS = [(18, "< 18"), (25, "18–24"), (35, "25–34"), (45, "35–44"), (55, "45–54"), (65, "55–64"), (999, "65+")]
+ORDENAVEIS = {
+    "idade": lambda r: r["idade"],
+    "nome": lambda r: normalizar(r["nome"]),
+    "socio_desde": lambda r: r["socio_desde"],
+    "total_pago": lambda r: r["total_pago_eur"],
+    "n_pagamentos": lambda r: r["n_pagamentos"],
+    "ultimo_pagamento": lambda r: r["ultimo_pagamento"] or "",
+    "valor_em_atraso": lambda r: r["valor_em_atraso_eur"],
+}
+AGRUPAVEIS = ("estado", "sexo", "plano", "localidade", "faixa_etaria", "mes_entrada", "mes_saida")
+SEXOS_TXT = {"m": "M", "masculino": "M", "homem": "M", "homens": "M", "f": "F", "feminino": "F", "mulher": "F", "mulheres": "F"}
+
+
+def _faixa(idade: int) -> str:
+    return next(nome for limite, nome in FAIXAS if idade < limite)
+
+
+def _data_param(valor, campo: str, fim: bool = False) -> str | None:
+    """'2026-09' ou '2026-09-15' -> data para comparar como texto ISO.
+    No limite superior, '2026-09' vira '2026-09-31' (apanha o mes inteiro)."""
+    if not valor:
+        return None
+    if not isinstance(valor, str) or not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", valor):
+        raise ErroApi(400, f"{campo} tem de ser AAAA-MM ou AAAA-MM-DD.")
+    return valor if len(valor) == 10 else valor + ("-31" if fim else "-01")
+
+
+def _norm_plano(t: str) -> str:
+    return normalizar(t).replace("×", "x").replace(" ", "")
+
+
+def consultar_socios(estado="ATIVO", nome="", localidade="", sexo="", plano="", idade_min=None, idade_max=None,
+                     entrou_desde="", entrou_ate="", em_atraso=None, pagamentos_desde="", pagamentos_ate="",
+                     agrupar_por="", ordenar_por="", ordem="desc", limite=10, **_) -> dict:
+    """Consulta flexivel sobre os socios: o modelo escolhe filtros, ordenacao e
+    agrupamento; contar, somar e ordenar e feito AQUI (os modelos enganam-se a
+    contar). So campos nao sensiveis: nada de NIF, data de nascimento ou morada."""
     hoje = v.hoje()
-    lista = [
-        {"socio_id": s["id"], "nome": s["nome"], "idade": _idade(s["dataNascimento"], hoje)}
-        for s in repo.listar_socios()
-        if s["estado"] == "ATIVO"
-    ]
-    lista.sort(key=lambda x: x["idade"], reverse=ordem == "mais_velhos")
-    media = sum(x["idade"] for x in lista) / len(lista) if lista else None
-    return {
-        "total_ativos": len(lista),
-        "idade_media": int(media + 0.5) if media is not None else None,  # arredonda como Math.round
-        ordem: lista[:quantos],
+    hoje_s = hoje.isoformat()
+    estado = (estado or "ATIVO").upper()
+    if estado not in ("ATIVO", "INATIVO", "TODOS"):
+        raise ErroApi(400, "estado tem de ser ATIVO, INATIVO ou TODOS.")
+    if ordenar_por and ordenar_por not in ORDENAVEIS:
+        raise ErroApi(400, f"ordenar_por tem de ser um de: {', '.join(ORDENAVEIS)}.")
+    if agrupar_por and agrupar_por not in AGRUPAVEIS:
+        raise ErroApi(400, f"agrupar_por tem de ser um de: {', '.join(AGRUPAVEIS)}.")
+    if isinstance(em_atraso, str):  # o modelo as vezes manda "true"/"false" como texto
+        em_atraso = {"true": True, "false": False}.get(em_atraso.strip().lower())
+    sexo_f = SEXOS_TXT.get(normalizar(sexo or "").strip()) if sexo else None
+    if sexo and not sexo_f:
+        raise ErroApi(400, "sexo tem de ser M ou F.")
+    try:
+        idade_min = int(idade_min) if idade_min not in (None, "") else None
+        idade_max = int(idade_max) if idade_max not in (None, "") else None
+        limite = max(1, min(MAX_LISTA, int(limite or 10)))
+    except (TypeError, ValueError):
+        raise ErroApi(400, "idade_min, idade_max e limite têm de ser números inteiros.") from None
+    e_desde, e_ate = _data_param(entrou_desde, "entrou_desde"), _data_param(entrou_ate, "entrou_ate", fim=True)
+    p_desde = _data_param(pagamentos_desde, "pagamentos_desde") or "0000-00-00"
+    p_ate = _data_param(pagamentos_ate, "pagamentos_ate", fim=True) or hoje_s
+
+    planos = _planos_por_id()
+    periodos_de, pagamentos_de = {}, {}
+    for p in repo.listar_periodos():
+        periodos_de.setdefault(p["socioId"], []).append(p)
+    for p in repo.listar_pagamentos("0000-00"):
+        pagamentos_de.setdefault(p["socioId"], []).append(p)
+
+    termo_nome, termo_loc, termo_plano = normalizar(nome or "").strip(), normalizar(localidade or "").strip(), _norm_plano(plano or "")
+    linhas = []
+    for s in repo.listar_socios():
+        if estado != "TODOS" and s["estado"] != estado:
+            continue
+        p_info = planos.get(s.get("planoId"), {})
+        pags = pagamentos_de.get(s["id"], [])
+        contados = [p for p in pags if p_desde <= p["dataPagamento"] <= p_ate]
+        sit = regras.situacao(periodos_de.get(s["id"], []), pags, hoje_s)
+        r = {
+            "socio_id": s["id"],
+            "nome": s["nome"],
+            "estado": s["estado"],
+            "sexo": s.get("sexo"),
+            "plano": p_info.get("nome"),
+            "localidade": (s.get("localidade") or "").strip() or "Sem localidade",
+            "idade": _idade(s["dataNascimento"], hoje),
+            "socio_desde": s["dataEntrada"],
+            "data_saida": s.get("dataSaida"),
+            "total_pago_eur": eur(sum(p["valor"] for p in contados)),
+            "n_pagamentos": len(contados),
+            "ultimo_pagamento": max((p["dataPagamento"] for p in pags), default=None),
+            "meses_em_atraso": len(sit["emAtraso"]),
+            "valor_em_atraso_eur": eur(sum(d["valor"] for d in sit["emAtraso"])),
+        }
+        if termo_nome and termo_nome not in normalizar(r["nome"]):
+            continue
+        if termo_loc and termo_loc not in normalizar(r["localidade"]):
+            continue
+        if sexo_f and r["sexo"] != sexo_f:
+            continue
+        if termo_plano:
+            if termo_plano.isdigit():
+                if str(p_info.get("vezesPorSemana")) != termo_plano:
+                    continue
+            elif termo_plano not in _norm_plano(r["plano"] or ""):
+                continue
+        if idade_min is not None and r["idade"] < idade_min:
+            continue
+        if idade_max is not None and r["idade"] > idade_max:
+            continue
+        if e_desde and r["socio_desde"] < e_desde:
+            continue
+        if e_ate and r["socio_desde"] > e_ate:
+            continue
+        if em_atraso is not None and (r["meses_em_atraso"] > 0) != bool(em_atraso):
+            continue
+        linhas.append(r)
+
+    criterios = {k: val for k, val in {
+        "estado": estado, "nome": nome, "localidade": localidade, "sexo": sexo_f, "plano": plano,
+        "idade_min": idade_min, "idade_max": idade_max, "entrou_desde": entrou_desde, "entrou_ate": entrou_ate,
+        "em_atraso": em_atraso, "agrupar_por": agrupar_por, "ordenar_por": ordenar_por,
+    }.items() if val not in (None, "")}
+    base = {
+        "total": len(linhas),
+        "criterios": criterios,
+        "total_pago_conta_pagamentos": {"desde": p_desde if p_desde != "0000-00-00" else "sempre", "ate": p_ate},
     }
+
+    if agrupar_por:
+        chave = {
+            "faixa_etaria": lambda r: _faixa(r["idade"]),
+            "mes_entrada": lambda r: r["socio_desde"][:7],
+            "mes_saida": lambda r: (r["data_saida"] or "")[:7] or "sem saída",
+        }.get(agrupar_por, lambda r: r[agrupar_por] or "—")
+        grupos: dict[str, dict] = {}
+        for r in linhas:
+            k = chave(r)
+            nk = normalizar(str(k))  # 'felgueiras' e 'Felgueiras' juntos
+            g = grupos.setdefault(nk, {"valor": k, "socios": 0, "total_pago_eur": 0.0})
+            g["socios"] += 1
+            g["total_pago_eur"] = round(g["total_pago_eur"] + r["total_pago_eur"], 2)
+        ordem_grupos = (lambda g: g["valor"]) if agrupar_por.startswith("mes_") else (lambda g: -g["socios"])
+        return {**base, "agrupado_por": agrupar_por, "grupos": sorted(grupos.values(), key=ordem_grupos)}
+
+    if ordenar_por:
+        linhas.sort(key=ORDENAVEIS[ordenar_por], reverse=(ordem or "desc") != "asc")
+    return {**base, "socios": linhas[:limite], "truncado": len(linhas) > limite}
 
 
 def aniversariantes(mes=None, **_) -> dict:
@@ -396,20 +454,37 @@ def _S(props: dict, req=()) -> dict:
 FERRAMENTAS = {
     "procurar_socio": (procurar_socio, "Procura sócios pelo nome (ou parte do nome, sem acentos). Devolve socio_id, nome, estado e plano. Usa sempre antes de ficha_socio ou propor_pagamento.",
                        _S({"nome": {"type": "string", "description": "Nome ou parte do nome"}}, ["nome"])),
-    "listar_socios": (listar_socios, "Lista os sócios (clientes) por ordem alfabética: nomes, estado e plano (máx. 30). Usa para perguntas como 'quem são os meus clientes' ou 'como se chama o meu cliente'.",
-                      _S({"estado": {"type": "string", "enum": ["ATIVO", "INATIVO", "TODOS"], "description": "Por omissão ATIVO"}})),
+    "consultar_socios": (consultar_socios,
+        "Consulta flexível sobre os sócios (clientes): filtra, ordena, conta e agrupa. Usa para quase todas as perguntas sobre sócios. "
+        "Cada sócio vem com: nome, estado, sexo, plano, localidade, idade, socio_desde, data_saida, total_pago_eur, n_pagamentos, "
+        "ultimo_pagamento, meses_em_atraso, valor_em_atraso_eur. 'total' é o número de sócios que cumprem os filtros (já contado). "
+        "Exemplos: mais velho -> ordenar_por=idade, limite=1; quem pagou mais -> ordenar_por=total_pago, limite=1; "
+        "quantos de Lousada -> localidade=Lousada (ver 'total'); sócios por localidade -> agrupar_por=localidade; "
+        "entraram em setembro -> entrou_desde=2026-09, entrou_ate=2026-09; mulheres no plano 3x -> sexo=F, plano=3.",
+        _S({
+            "estado": {"type": "string", "enum": ["ATIVO", "INATIVO", "TODOS"], "description": "Por omissão ATIVO"},
+            "nome": {"type": "string", "description": "Parte do nome"},
+            "localidade": {"type": "string"},
+            "sexo": {"type": "string", "enum": ["M", "F"]},
+            "plano": {"type": "string", "description": "Nome do plano ou só o número de vezes por semana (ex.: 3)"},
+            "idade_min": {"type": "integer"},
+            "idade_max": {"type": "integer"},
+            "entrou_desde": {"type": "string", "description": "AAAA-MM ou AAAA-MM-DD"},
+            "entrou_ate": {"type": "string", "description": "AAAA-MM ou AAAA-MM-DD"},
+            "em_atraso": {"type": "boolean", "description": "true: só quem tem mensalidades em atraso"},
+            "pagamentos_desde": {"type": "string", "description": "Conta total_pago só a partir desta data (AAAA-MM ou AAAA-MM-DD)"},
+            "pagamentos_ate": {"type": "string", "description": "Conta total_pago só até esta data"},
+            "agrupar_por": {"type": "string", "enum": list(AGRUPAVEIS), "description": "Devolve contagens por grupo em vez de nomes"},
+            "ordenar_por": {"type": "string", "enum": list(ORDENAVEIS)},
+            "ordem": {"type": "string", "enum": ["desc", "asc"], "description": "Por omissão desc (maior primeiro)"},
+            "limite": {"type": "integer", "description": "Quantos sócios devolver (1 a 30, por omissão 10)"},
+        })),
     "ficha_socio": (ficha_socio, "Ficha de um sócio: plano atual, histórico de planos, últimos pagamentos e meses em atraso / por pagar.",
                     _S({"socio_id": {"type": "string"}}, ["socio_id"])),
     "pagamentos_em_atraso": (pagamentos_em_atraso, "Todos os sócios com mensalidades em atraso (com valores), quanto entrou este mês e o que do mês anterior ainda está no prazo.", _S({})),
     "receita": (receita, "Receita prevista (planos) e recebida (pagamentos) por mês nos últimos 12 meses, e recebida por método. "
                 "Para comparar dois meses (crescimento, diferença), passa mes_inicio e mes_fim: a diferença e a percentagem vêm já calculadas em 'comparacao'.",
                 _S({"mes_inicio": {"type": "string", "description": "AAAA-MM"}, "mes_fim": {"type": "string", "description": "AAAA-MM; omite para o mês atual"}})),
-    "resumo_socios": (resumo_socios, "Número de sócios ativos e inativos, ativos por plano, e entradas/saídas por mês (12 meses).", _S({})),
-    "socios_por_localidade": (socios_por_localidade, "Sócios ativos por localidade. Sem parâmetro: contagem de cada localidade. Com localidade: quantos e quais os sócios dessa localidade.",
-                              _S({"localidade": {"type": "string", "description": "Ex.: Lousada; omite para ver todas"}})),
-    "idades": (idades, "Idades dos sócios ativos: os mais velhos ou os mais novos (nome e idade) e a idade média.",
-               _S({"ordem": {"type": "string", "enum": ["mais_velhos", "mais_novos"]},
-                   "quantos": {"type": "integer", "description": "1 a 10; por omissão 5"}})),
     "aniversariantes": (aniversariantes, "Sócios ativos que fazem anos num mês (por omissão o mês atual): nome, dia e idade que fazem.",
                         _S({"mes": {"type": "integer", "description": "1 a 12; omite para o mês atual"}})),
     "listar_planos": (listar_planos, "Planos do ginásio com preço mensal e vezes por semana.", _S({})),
@@ -463,7 +538,8 @@ Regras:
 - Os valores já vêm em euros (campos *_eur): usa-os tal como vêm. Nunca faças contas (somas, diferenças, percentagens): se precisares de uma, usa os parâmetros da ferramenta que a calcula (ex.: receita com mes_inicio e mes_fim). Escreve euros como 23,00 €.
 - "Receita" tem duas medidas: a PREVISTA (soma dos planos; é a que aparece no gráfico "Receita por mês" das Estatísticas) e a RECEBIDA (pagamentos registados). Se o utilizador disser só "receita", usa a prevista e diz que é a prevista; podes acrescentar a recebida numa segunda frase. Diz sempre qual das duas estás a usar.
 - Respostas curtas e diretas, só com a resposta final, sem etiquetas XML (nada de <response> ou <thinking>). Listas só quando há várias linhas.
-- "Sócios" e "clientes" são a mesma coisa. Para saber nomes sem pista nenhuma, usa listar_socios; com parte do nome, usa procurar_socio.
+- "Sócios" e "clientes" são a mesma coisa. Para perguntas sobre sócios (quantos, quais, o mais velho, quem pagou mais, por localidade, por plano...) usa consultar_socios; para encontrar um sócio pelo nome antes de propor um pagamento, usa procurar_socio.
+- Os números de consultar_socios (total, contagens, somas) já vêm calculados: usa-os tal como vêm.
 - Se uma ferramenta devolver um erro, tenta resolver com outra ferramenta antes de pedir mais informação ao utilizador. Meses no formato AAAA-MM; quando o utilizador diz só o mês (ex.: "junho"), é a ocorrência mais recente desse mês até ao mês seguinte ao atual.
 - Para registar um pagamento: procura o sócio com procurar_socio; se houver mais do que um com esse nome, pergunta qual. Se não souberes o método (MB WAY ou dinheiro), pergunta. Depois usa propor_pagamento. Nunca digas que o pagamento ficou registado: diz que preparaste o registo e que falta confirmar no cartão abaixo.
 - Não consegues inscrever sócios, editar fichas, mudar planos nem apagar dados: indica o ecrã da aplicação onde se faz isso (ex.: "Sócios → Novo sócio").

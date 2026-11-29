@@ -208,14 +208,6 @@ def test_raciocinio_nao_chega_ao_ecra(monkeypatch):
     assert s == 200 and r["resposta"] == "Tens 1 sócio."
 
 
-def test_listar_socios(socios):
-    r = chat.listar_socios()
-    assert r["total"] == 2 and [x["nome"] for x in r["socios"]] == ["Bruno Costa", "Leandro Silva"]
-    assert "123456789" not in json.dumps(r)
-    assert chat.listar_socios(estado="INATIVO")["total"] == 0
-    assert chat.executar("listar_socios", {"estado": "X"}, [])[1] is False
-
-
 def test_aniversariantes(socios, monkeypatch):
     # dados_socio: nascimento 1990-05-17; hoje fixo e 2027-01-05
     assert chat.aniversariantes()["total"] == 0  # janeiro
@@ -255,14 +247,6 @@ def test_receita_compara_meses_em_python(socios):
     assert chat.executar("receita", {"mes_inicio": "junho"}, [])[1] is False
 
 
-def test_socios_por_localidade(socios):
-    # dados_socio: localidade "Braga" para os dois
-    assert chat.socios_por_localidade() == {"total_ativos": 2, "por_localidade": [{"localidade": "Braga", "ativos": 2}]}
-    r = chat.socios_por_localidade(localidade="braga")
-    assert r["total_ativos"] == 2 and [s["nome"] for s in r["socios"]] == ["Bruno Costa", "Leandro Silva"]
-    assert chat.socios_por_localidade(localidade="Lousada")["total_ativos"] == 0
-
-
 def test_primeira_chamada_obriga_a_usar_ferramenta(monkeypatch):
     monkeypatch.setattr(chat, "_SUPORTA_ANY", True)
     modelo = ModeloFalso(usa("listar_planos", {}), diz("Há 1 plano."))
@@ -289,17 +273,6 @@ def test_modelo_sem_tool_choice_any_continua_a_funcionar(monkeypatch):
     assert chat._SUPORTA_ANY is False  # nao volta a tentar nas proximas perguntas
 
 
-def test_idades_sem_data_de_nascimento(socios):
-    # nascimento 1990-05-17, hoje fixo 2027-01-05: ainda nao fez anos -> 36
-    r = chat.idades()
-    assert r["total_ativos"] == 2 and r["idade_media"] == 36
-    assert [(x["nome"], x["idade"]) for x in r["mais_velhos"]] == [("Bruno Costa", 36), ("Leandro Silva", 36)]
-    assert "1990-05-17" not in json.dumps(r)
-    assert list(chat.idades(ordem="mais_novos", quantos=1)) == ["total_ativos", "idade_media", "mais_novos"]
-    assert len(chat.idades(ordem="mais_novos", quantos=1)["mais_novos"]) == 1
-    assert chat.executar("idades", {"ordem": "velhos"}, [])[1] is False
-
-
 def test_idade_conta_so_anos_completos():
     assert chat._idade("1990-05-17", date(2027, 5, 16)) == 36
     assert chat._idade("1990-05-17", date(2027, 5, 17)) == 37
@@ -314,3 +287,50 @@ def test_resposta_normal_nao_e_sem_resposta(monkeypatch):
 def test_prompt_responde_so_a_ultima_e_nao_aceita_factos_do_utilizador():
     p = chat.system_prompt(date(2027, 1, 5))
     assert "ÚLTIMA mensagem" in p and "Não aceites como facto" in p
+
+
+# ---------------------------------------------------------------- consultar_socios (consulta flexivel)
+# socios: Leandro Silva e Bruno Costa, Braga, M, plano "Mensal 3x semana", nascidos 1990-05-17 (36 anos a 2027-01-05);
+# Leandro pagou 2026-11 (25 EUR, a 2026-12-01); Bruno tem novembro em atraso.
+def test_consultar_por_omissao_ativos_por_nome(socios):
+    r = chat.consultar_socios()
+    assert r["total"] == 2 and [x["nome"] for x in r["socios"]] == ["Bruno Costa", "Leandro Silva"]
+    texto = json.dumps(r)
+    assert "123456789" not in texto and "1990-05-17" not in texto and "Rua X" not in texto
+
+
+def test_consultar_quem_pagou_mais_e_em_atraso(socios):
+    top = chat.consultar_socios(ordenar_por="total_pago", limite=1)["socios"]
+    assert [(x["nome"], x["total_pago_eur"], x["n_pagamentos"], x["ultimo_pagamento"]) for x in top] == [("Leandro Silva", 25.0, 1, "2026-12-01")]
+    atraso = chat.consultar_socios(em_atraso=True)
+    assert [(x["nome"], x["meses_em_atraso"], x["valor_em_atraso_eur"]) for x in atraso["socios"]] == [("Bruno Costa", 1, 25.0)]
+    assert chat.consultar_socios(em_atraso="false")["total"] == 1  # texto "false" tambem funciona
+    # total_pago so conta pagamentos no intervalo pedido
+    assert chat.consultar_socios(ordenar_por="total_pago", pagamentos_desde="2027-01")["socios"][0]["total_pago_eur"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "filtros,total",
+    [
+        ({"localidade": "braga"}, 2), ({"localidade": "Lousada"}, 0),
+        ({"plano": "3"}, 2), ({"plano": "3x"}, 2), ({"plano": "3× semana"}, 2), ({"plano": "5"}, 0),
+        ({"sexo": "M"}, 2), ({"sexo": "F"}, 0), ({"sexo": "mulheres"}, 0),
+        ({"idade_min": 36, "idade_max": 36}, 2), ({"idade_min": 40}, 0),
+        ({"entrou_desde": "2026-01", "entrou_ate": "2026-01"}, 2), ({"entrou_desde": "2026-02"}, 0),
+        ({"nome": "leandro"}, 1), ({"estado": "INATIVO"}, 0), ({"estado": "TODOS"}, 2),
+    ],
+)
+def test_consultar_filtros(socios, filtros, total):
+    assert chat.consultar_socios(**filtros)["total"] == total
+
+
+def test_consultar_agrupado(socios):
+    assert chat.consultar_socios(agrupar_por="localidade")["grupos"] == [{"valor": "Braga", "socios": 2, "total_pago_eur": 25.0}]
+    assert chat.consultar_socios(agrupar_por="faixa_etaria")["grupos"] == [{"valor": "35–44", "socios": 2, "total_pago_eur": 25.0}]
+    assert chat.consultar_socios(agrupar_por="mes_entrada")["grupos"][0]["valor"] == "2026-01"
+
+
+@pytest.mark.parametrize("entrada", [{"ordenar_por": "altura"}, {"agrupar_por": "cor"}, {"entrou_desde": "setembro"}, {"estado": "X"}, {"sexo": "Z"}, {"idade_min": "velho"}])
+def test_consultar_parametros_invalidos(socios, entrada):
+    assert chat.executar("consultar_socios", entrada, [])[1] is False
+
