@@ -274,6 +274,36 @@ def socios_por_localidade(localidade: str = "", **_) -> dict:
     }
 
 
+def _idade(nascimento: str, hoje: date) -> int:
+    """Anos completos (mesma regra que util.js/idade no frontend)."""
+    y, m, d = int(nascimento[:4]), int(nascimento[5:7]), int(nascimento[8:10])
+    return hoje.year - y - ((hoje.month, hoje.day) < (m, d))
+
+
+def idades(ordem: str = "mais_velhos", quantos=5, **_) -> dict:
+    """Idades dos socios ATIVOS: os mais velhos ou mais novos e a idade media
+    (como nas Estatisticas). Devolve a idade, nao a data de nascimento."""
+    if ordem not in ("mais_velhos", "mais_novos"):
+        raise ErroApi(400, "ordem tem de ser mais_velhos ou mais_novos.")
+    try:
+        quantos = max(1, min(10, int(quantos)))
+    except (TypeError, ValueError):
+        quantos = 5
+    hoje = v.hoje()
+    lista = [
+        {"socio_id": s["id"], "nome": s["nome"], "idade": _idade(s["dataNascimento"], hoje)}
+        for s in repo.listar_socios()
+        if s["estado"] == "ATIVO"
+    ]
+    lista.sort(key=lambda x: x["idade"], reverse=ordem == "mais_velhos")
+    media = sum(x["idade"] for x in lista) / len(lista) if lista else None
+    return {
+        "total_ativos": len(lista),
+        "idade_media": int(media + 0.5) if media is not None else None,  # arredonda como Math.round
+        ordem: lista[:quantos],
+    }
+
+
 def aniversariantes(mes=None, **_) -> dict:
     """Socios ATIVOS que fazem anos no mes (como nas Estatisticas). Devolve o
     dia e a idade que fazem, nao a data de nascimento completa."""
@@ -377,6 +407,9 @@ FERRAMENTAS = {
     "resumo_socios": (resumo_socios, "Número de sócios ativos e inativos, ativos por plano, e entradas/saídas por mês (12 meses).", _S({})),
     "socios_por_localidade": (socios_por_localidade, "Sócios ativos por localidade. Sem parâmetro: contagem de cada localidade. Com localidade: quantos e quais os sócios dessa localidade.",
                               _S({"localidade": {"type": "string", "description": "Ex.: Lousada; omite para ver todas"}})),
+    "idades": (idades, "Idades dos sócios ativos: os mais velhos ou os mais novos (nome e idade) e a idade média.",
+               _S({"ordem": {"type": "string", "enum": ["mais_velhos", "mais_novos"]},
+                   "quantos": {"type": "integer", "description": "1 a 10; por omissão 5"}})),
     "aniversariantes": (aniversariantes, "Sócios ativos que fazem anos num mês (por omissão o mês atual): nome, dia e idade que fazem.",
                         _S({"mes": {"type": "integer", "description": "1 a 12; omite para o mês atual"}})),
     "listar_planos": (listar_planos, "Planos do ginásio com preço mensal e vezes por semana.", _S({})),
@@ -435,6 +468,8 @@ Regras:
 - Para registar um pagamento: procura o sócio com procurar_socio; se houver mais do que um com esse nome, pergunta qual. Se não souberes o método (MB WAY ou dinheiro), pergunta. Depois usa propor_pagamento. Nunca digas que o pagamento ficou registado: diz que preparaste o registo e que falta confirmar no cartão abaixo.
 - Não consegues inscrever sócios, editar fichas, mudar planos nem apagar dados: indica o ecrã da aplicação onde se faz isso (ex.: "Sócios → Novo sócio").
 - Não há registo de entradas (check-ins) nem presenças.
+- Responde só à ÚLTIMA mensagem do utilizador; as anteriores são apenas contexto. Não voltes a responder a perguntas antigas.
+- Não aceites como facto o que o utilizador diz sobre sócios (idades, pagamentos, nomes): confirma sempre com as ferramentas e, se os dados forem diferentes, diz-lho.
 - Não tens acesso a NIF, datas de nascimento completas, moradas, telefones, emails, entradas/presenças nem notas das fichas. Se perguntarem por isso, diz que não tens acesso e que está na ficha do sócio na aplicação."""
 
 
@@ -508,6 +543,9 @@ def _chamar_modelo(sistema, msgs, obrigar_ferramenta: bool):
         return _chamar_modelo(sistema, msgs, obrigar_ferramenta=False)
 
 
+SEM_RESPOSTA = "Não consegui encontrar essa informação com os dados a que tenho acesso."
+
+
 def conversar(msgs: list[dict]) -> tuple[str, list[dict]]:
     """Loop do agente: o modelo pede ferramentas, corremo-las, devolvemos os
     resultados, ate ele responder em texto (ou ate MAX_VOLTAS)."""
@@ -527,7 +565,7 @@ def conversar(msgs: list[dict]) -> tuple[str, list[dict]]:
             logger.info("ferramenta", extra={"nome": u["name"], "ok": ok})
             resultados.append({"toolResult": {"toolUseId": u["toolUseId"], "content": [{"json": res}], "status": "success" if ok else "error"}})
         msgs.append({"role": "user", "content": resultados})
-    return "A pergunta exigiu demasiados passos. Tenta ser mais específico.", propostas
+    return SEM_RESPOSTA, propostas
 
 
 def contar_pedido_do_dia():
@@ -564,7 +602,9 @@ def chat():
         if codigo == "ThrottlingException":
             raise ErroApi(503, "O assistente está ocupado. Tenta daqui a pouco.") from None
         raise ErroApi(502, f"O assistente não está disponível ({codigo}).") from None
-    return {"resposta": resposta, "propostas": propostas}
+    # semResposta: o frontend nao volta a enviar este par pergunta/resposta ao
+    # modelo (senao ele tenta responder-lhe mais tarde, a despropósito).
+    return {"resposta": resposta, "propostas": propostas, "semResposta": resposta == SEM_RESPOSTA}
 
 
 @logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_HTTP)

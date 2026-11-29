@@ -163,7 +163,7 @@ def test_para_ao_fim_de_max_voltas(monkeypatch):
     modelo = ModeloFalso(*[usa("listar_planos", {}, f"t{i}") for i in range(chat.MAX_VOLTAS)])
     monkeypatch.setattr(chat, "bedrock", lambda: modelo)
     s, r = pergunta("planos?")
-    assert s == 200 and "demasiados passos" in r["resposta"]
+    assert s == 200 and r["resposta"] == chat.SEM_RESPOSTA and r["semResposta"] is True
     assert len(modelo.pedidos) == chat.MAX_VOLTAS
 
 
@@ -287,3 +287,30 @@ def test_modelo_sem_tool_choice_any_continua_a_funcionar(monkeypatch):
     s, r = pergunta("olá")
     assert s == 200 and r["resposta"] == "ok"
     assert chat._SUPORTA_ANY is False  # nao volta a tentar nas proximas perguntas
+
+
+def test_idades_sem_data_de_nascimento(socios):
+    # nascimento 1990-05-17, hoje fixo 2027-01-05: ainda nao fez anos -> 36
+    r = chat.idades()
+    assert r["total_ativos"] == 2 and r["idade_media"] == 36
+    assert [(x["nome"], x["idade"]) for x in r["mais_velhos"]] == [("Bruno Costa", 36), ("Leandro Silva", 36)]
+    assert "1990-05-17" not in json.dumps(r)
+    assert list(chat.idades(ordem="mais_novos", quantos=1)) == ["total_ativos", "idade_media", "mais_novos"]
+    assert len(chat.idades(ordem="mais_novos", quantos=1)["mais_novos"]) == 1
+    assert chat.executar("idades", {"ordem": "velhos"}, [])[1] is False
+
+
+def test_idade_conta_so_anos_completos():
+    assert chat._idade("1990-05-17", date(2027, 5, 16)) == 36
+    assert chat._idade("1990-05-17", date(2027, 5, 17)) == 37
+
+
+def test_resposta_normal_nao_e_sem_resposta(monkeypatch):
+    monkeypatch.setattr(chat, "bedrock", lambda: ModeloFalso(diz("Olá!")))
+    s, r = pergunta("olá")
+    assert s == 200 and r["semResposta"] is False
+
+
+def test_prompt_responde_so_a_ultima_e_nao_aceita_factos_do_utilizador():
+    p = chat.system_prompt(date(2027, 1, 5))
+    assert "ÚLTIMA mensagem" in p and "Não aceites como facto" in p

@@ -17,6 +17,12 @@ const SUGESTOES = [
   'Quantos sócios ativos há por plano?',
 ]
 
+/** Historico enviado ao modelo: sem as perguntas que ficaram sem resposta (e a
+ *  respetiva resposta), para ele nao lhes tentar responder mais tarde. */
+function historicoParaModelo(mensagens) {
+  return mensagens.filter((m) => !m.semResposta).map(({ role, texto }) => ({ role, texto }))
+}
+
 function IconeIA() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
@@ -28,7 +34,7 @@ function IconeIA() {
 
 export default function Assistente() {
   const [aberto, setAberto] = useState(false)
-  // mensagens: { role: 'user' | 'assistant', texto, propostas? }
+  // mensagens: { role: 'user' | 'assistant', texto, propostas?, semResposta? }
   const [mensagens, setMensagens] = useState([])
   const [texto, setTexto] = useState('')
   const [aPensar, setAPensar] = useState(false)
@@ -58,11 +64,9 @@ export default function Assistente() {
     setErro('')
     setAPensar(true)
     try {
-      const r = await api('/chat', {
-        method: 'POST',
-        body: { mensagens: novas.map(({ role, texto }) => ({ role, texto })) },
-      })
-      setMensagens([...novas, { role: 'assistant', texto: r.resposta, propostas: r.propostas }])
+      const r = await api('/chat', { method: 'POST', body: { mensagens: historicoParaModelo(novas) } })
+      const resposta = { role: 'assistant', texto: r.resposta, propostas: r.propostas, semResposta: r.semResposta }
+      setMensagens([...novas.slice(0, -1), { ...novas.at(-1), semResposta: r.semResposta }, resposta])
     } catch (e) {
       setErro(e.message)
       setMensagens(mensagens) // devolve a pergunta ao campo para tentar de novo
