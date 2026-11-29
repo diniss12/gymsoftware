@@ -263,6 +263,23 @@ def _metrica(entidade: str, m: dict) -> tuple[str, callable]:
 
 
 # ---------------------------------------------------------------- execucao
+def _juntar_iguais(filtros: list) -> list:
+    """Varios "eq" sobre o mesmo campo viram um "em" (OU). Os filtros combinam-se
+    com E, e "sexo = M E sexo = F" nunca e verdade: os modelos mandam isto para
+    "quantos homens e quantas mulheres" e recebiam 0."""
+    iguais: dict[str, list] = {}
+    for f in filtros:
+        if isinstance(f, dict) and f.get("op", "eq") == "eq" and f.get("valor") not in (None, ""):
+            iguais.setdefault(f.get("campo"), []).append(f)
+    repetidos = {c for c, fs in iguais.items() if len(fs) > 1}
+    if not repetidos:
+        return filtros
+    out = [f for f in filtros if not (isinstance(f, dict) and f.get("campo") in repetidos and f.get("op", "eq") == "eq")]
+    for c in repetidos:
+        out.append({"campo": c, "op": "em", "valor": [f["valor"] for f in iguais[c]]})
+    return out
+
+
 def executar(entidade: str, linhas: list[dict], hoje: date, filtros=None, agrupar_por=None, metricas=None,
              campos=None, ordenar_por=None, ordem="desc", limite=20) -> dict:
     if entidade not in CATALOGO:
@@ -270,6 +287,7 @@ def executar(entidade: str, linhas: list[dict], hoje: date, filtros=None, agrupa
     filtros = filtros or []
     if isinstance(filtros, dict):
         filtros = [filtros]
+    filtros = _juntar_iguais(filtros)
     if entidade == "socios" and not any(isinstance(f, dict) and f.get("campo") == "estado" for f in filtros):
         filtros = [{"campo": "estado", "op": "eq", "valor": "ATIVO"}, *filtros]  # como as Estatisticas
     condicoes = [_condicao(entidade, f, hoje) for f in filtros]

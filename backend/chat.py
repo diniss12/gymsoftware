@@ -95,6 +95,7 @@ def procurar_socio(nome: str = "", **_) -> dict:
                 "estado": s["estado"],
                 "plano": planos.get(s.get("planoId"), {}).get("nome"),
                 "socio_desde": s["dataEntrada"],
+                "idade": _idade(s["dataNascimento"], v.hoje()),  # para confirmar o que o utilizador diz
             }
             for s in encontrados[:10]
         ],
@@ -114,6 +115,7 @@ def ficha_socio(socio_id: str = "", **_) -> dict:
         "socio_id": socio["id"],
         "nome": socio["nome"],
         "estado": socio["estado"],
+        "idade": _idade(socio["dataNascimento"], v.hoje()),
         "socio_desde": socio["dataEntrada"],
         "data_saida": socio.get("dataSaida"),
         "plano_atual": atual
@@ -336,6 +338,7 @@ Exemplos:
 - recebido por método este ano: {{"entidade":"pagamentos","filtros":[{{"campo":"data_pagamento","op":"eq","valor":"este ano"}}],"agrupar_por":["metodo"],"metricas":[{{"op":"sum","campo":"valor_eur"}},{{"op":"count"}}]}}
 - quem ainda não pagou novembro: {{"entidade":"socios","filtros":[{{"campo":"meses_por_pagar","op":"contem","valor":"2026-11"}}],"campos":["nome"],"limite":50}}
 - total recebido desde sempre: {{"entidade":"pagamentos","metricas":[{{"op":"sum","campo":"valor_eur"}},{{"op":"count"}}]}}
+- quantos homens e quantas mulheres: {{"entidade":"socios","agrupar_por":["sexo"],"metricas":[{{"op":"count"}}]}} (os filtros combinam-se com E; para comparar grupos usa agrupar_por, não dois filtros)
 - idade média por sexo: {{"entidade":"socios","agrupar_por":["sexo"],"metricas":[{{"op":"avg","campo":"idade"}}]}}
 - aniversariantes deste mês: {{"entidade":"socios","filtros":[{{"campo":"mes_aniversario","op":"eq","valor":"<mês atual>"}}],"ordenar_por":"dia_aniversario","ordem":"asc","campos":["nome","dia_aniversario","idade"]}}"""
 
@@ -472,6 +475,7 @@ Regras:
 - "Sócios" e "clientes" são a mesma coisa. Para perguntas sobre dados (quantos, quais, somas, médias, rankings, por localidade, por plano, por mês...) usa consultar; para encontrar um sócio pelo nome antes de propor um pagamento, usa procurar_socio.
 - Os números de consultar (total_registos, contagens, somas, médias) já vêm calculados: usa-os tal como vêm.
 - Usa a ferramenta receita só para receita prevista vs recebida por mês; para tudo o resto (por método, por localidade, por sócio, totais desde sempre) usa consultar com a entidade pagamentos.
+- Se limitares os dados a um período (ex.: este ano), di-lo na resposta.
 - Cada pergunta é independente: não apliques filtros (mês, localidade...) de perguntas anteriores, a não ser que o utilizador o peça claramente ("e em outubro?").
 - Se uma ferramenta devolver um erro, tenta resolver com outra ferramenta antes de pedir mais informação ao utilizador. Meses no formato AAAA-MM; quando o utilizador diz só o mês (ex.: "junho"), é a ocorrência mais recente desse mês até ao mês seguinte ao atual.
 - Para registar um pagamento: procura o sócio com procurar_socio; se houver mais do que um com esse nome, pergunta qual. Se não souberes o método (MB WAY ou dinheiro), pergunta. Depois usa propor_pagamento. Nunca digas que o pagamento ficou registado: diz que preparaste o registo e que falta confirmar no cartão abaixo.

@@ -318,3 +318,11 @@ def test_consultar_meses_por_pagar(socios):
     assert r["linhas"] == [{"nome": "Bruno Costa", "meses_por_pagar": "2026-11, 2026-12, 2027-01", "valor_por_pagar_eur": 75.0}]
     r = chat.consultar(entidade="socios", ordenar_por="nome", ordem="asc", campos=["nome", "n_meses_por_pagar"])
     assert r["linhas"] == [{"nome": "Bruno Costa", "n_meses_por_pagar": 3}, {"nome": "Leandro Silva", "n_meses_por_pagar": 2}]
+
+
+def test_procurar_e_ficha_trazem_idade_mas_nao_nascimento(socios):
+    a, _ = socios
+    r = chat.procurar_socio(nome="leandro")
+    assert r["socios"][0]["idade"] == 36  # para o modelo confirmar o que o utilizador diz
+    f = chat.ficha_socio(socio_id=a["id"])
+    assert f["idade"] == 36 and "1990-05-17" not in json.dumps(f)

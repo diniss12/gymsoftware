@@ -157,3 +157,11 @@ def test_entidade_invalida():
 def test_catalogo_descrito_para_o_modelo():
     texto = consulta.descricao_catalogo()
     assert all(ent in texto for ent in consulta.CATALOGO) and "total_pago_eur" in texto and "nif" not in texto
+
+
+def test_varios_eq_no_mesmo_campo_viram_ou():
+    # o modelo manda "sexo = M" e "sexo = F" para "homens e mulheres": antes dava 0
+    r = q(filtros=[{"campo": "sexo", "op": "eq", "valor": "M"}, {"campo": "sexo", "op": "eq", "valor": "F"}], agrupar_por=["sexo"])
+    assert sorted((g["sexo"], g["count"]) for g in r["grupos"]) == [("F", 2), ("M", 1)]
+    # campos diferentes continuam a combinar com E
+    assert q(filtros=[{"campo": "sexo", "op": "eq", "valor": "F"}, {"campo": "localidade", "op": "eq", "valor": "Lousada"}])["total_registos"] == 1
