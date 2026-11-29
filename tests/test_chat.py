@@ -318,6 +318,11 @@ def test_consultar_quem_pagou_mais_e_em_atraso(socios):
         ({"idade_min": 36, "idade_max": 36}, 2), ({"idade_min": 40}, 0),
         ({"entrou_desde": "2026-01", "entrou_ate": "2026-01"}, 2), ({"entrou_desde": "2026-02"}, 0),
         ({"nome": "leandro"}, 1), ({"estado": "INATIVO"}, 0), ({"estado": "TODOS"}, 2),
+        # tolerancia a formatos que o Nova manda (hoje fixo: 2027-01-05)
+        ({"plano": "3 vezes por semana"}, 2), ({"plano": "plano 3×"}, 2), ({"plano": "5x semana"}, 0),
+        ({"entrou_desde": "janeiro de 2026", "entrou_ate": "janeiro 2026"}, 2),
+        ({"entrou_desde": "setembro", "entrou_ate": "setembro"}, 0),  # setembro mais recente = 2026-09
+        ({"entrou_desde": "Janeiro", "entrou_ate": "janeiro"}, 0),  # janeiro mais recente = 2027-01
     ],
 )
 def test_consultar_filtros(socios, filtros, total):
@@ -330,7 +335,7 @@ def test_consultar_agrupado(socios):
     assert chat.consultar_socios(agrupar_por="mes_entrada")["grupos"][0]["valor"] == "2026-01"
 
 
-@pytest.mark.parametrize("entrada", [{"ordenar_por": "altura"}, {"agrupar_por": "cor"}, {"entrou_desde": "setembro"}, {"estado": "X"}, {"sexo": "Z"}, {"idade_min": "velho"}])
+@pytest.mark.parametrize("entrada", [{"ordenar_por": "altura"}, {"agrupar_por": "cor"}, {"entrou_desde": "semana passada"}, {"entrou_desde": "outubrro"}, {"estado": "X"}, {"sexo": "Z"}, {"idade_min": "velho"}])
 def test_consultar_parametros_invalidos(socios, entrada):
     assert chat.executar("consultar_socios", entrada, [])[1] is False
 

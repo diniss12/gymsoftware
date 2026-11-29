@@ -230,13 +230,27 @@ def _faixa(idade: int) -> str:
     return next(nome for limite, nome in FAIXAS if idade < limite)
 
 
+MESES_PT = {m: i for i, m in enumerate(
+    ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"], 1)}
+
+
 def _data_param(valor, campo: str, fim: bool = False) -> str | None:
-    """'2026-09' ou '2026-09-15' -> data para comparar como texto ISO.
-    No limite superior, '2026-09' vira '2026-09-31' (apanha o mes inteiro)."""
+    """'2026-09', '2026-09-15', 'setembro' ou 'setembro de 2026' -> data para
+    comparar como texto ISO. Mes sem ano = o mais recente ate hoje. No limite
+    superior, um mes vira 'AAAA-MM-31' (apanha o mes inteiro). Tolerante de
+    proposito: os modelos pequenos nem sempre mandam o formato pedido."""
     if not valor:
         return None
-    if not isinstance(valor, str) or not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", valor):
+    if not isinstance(valor, str):
         raise ErroApi(400, f"{campo} tem de ser AAAA-MM ou AAAA-MM-DD.")
+    valor = valor.strip()
+    nome_mes = re.fullmatch(r"([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?", normalizar(valor))
+    if nome_mes and nome_mes.group(1) in MESES_PT:
+        m, hoje = MESES_PT[nome_mes.group(1)], v.hoje()
+        y = int(nome_mes.group(2)) if nome_mes.group(2) else (hoje.year if m <= hoje.month else hoje.year - 1)
+        valor = f"{y}-{m:02d}"
+    if not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", valor):
+        raise ErroApi(400, f"{campo} tem de ser AAAA-MM ou AAAA-MM-DD (ex.: 2026-09).")
     return valor if len(valor) == 10 else valor + ("-31" if fim else "-01")
 
 
@@ -313,8 +327,9 @@ def consultar_socios(estado="ATIVO", nome="", localidade="", sexo="", plano="", 
         if sexo_f and r["sexo"] != sexo_f:
             continue
         if termo_plano:
-            if termo_plano.isdigit():
-                if str(p_info.get("vezesPorSemana")) != termo_plano:
+            numero = re.search(r"\d+", termo_plano)  # "3", "3x", "3 vezes por semana", "plano 3×"
+            if numero:
+                if str(p_info.get("vezesPorSemana")) != numero.group():
                     continue
             elif termo_plano not in _norm_plano(r["plano"] or ""):
                 continue
@@ -460,7 +475,7 @@ FERRAMENTAS = {
         "ultimo_pagamento, meses_em_atraso, valor_em_atraso_eur. 'total' é o número de sócios que cumprem os filtros (já contado). "
         "Exemplos: mais velho -> ordenar_por=idade, limite=1; quem pagou mais -> ordenar_por=total_pago, limite=1; "
         "quantos de Lousada -> localidade=Lousada (ver 'total'); sócios por localidade -> agrupar_por=localidade; "
-        "entraram em setembro -> entrou_desde=2026-09, entrou_ate=2026-09; mulheres no plano 3x -> sexo=F, plano=3.",
+        "entraram em setembro -> entrou_desde=2026-09, entrou_ate=2026-09 (com limite alto para ver os nomes); mulheres no plano 3x -> sexo=F, plano=3.",
         _S({
             "estado": {"type": "string", "enum": ["ATIVO", "INATIVO", "TODOS"], "description": "Por omissão ATIVO"},
             "nome": {"type": "string", "description": "Parte do nome"},
@@ -638,7 +653,10 @@ def conversar(msgs: list[dict]) -> tuple[str, list[dict]]:
         resultados = []
         for u in usos:
             res, ok = executar(u["name"], u.get("input"), propostas)
-            logger.info("ferramenta", extra={"nome": u["name"], "ok": ok})
+            # Parametros e erro nos logs (14 dias) para perceber respostas erradas.
+            logger.info("ferramenta", extra={"nome": u["name"], "ok": ok,
+                                             "entrada": json.dumps(u.get("input"), ensure_ascii=False)[:500],
+                                             "erro": None if ok else res.get("erro")})
             resultados.append({"toolResult": {"toolUseId": u["toolUseId"], "content": [{"json": res}], "status": "success" if ok else "error"}})
         msgs.append({"role": "user", "content": resultados})
     return SEM_RESPOSTA, propostas
