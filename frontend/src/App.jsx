@@ -11,6 +11,7 @@ import RelatorioSocios from './pages/RelatorioSocios.jsx'
 import Estatisticas from './pages/Estatisticas.jsx'
 import Planos from './pages/Planos.jsx'
 import Inicio from './pages/Inicio.jsx'
+import Fecho from './pages/Fecho.jsx'
 import Assistente from './Assistente.jsx'
 import logo from './assets/logo.png'
 
@@ -85,10 +86,11 @@ export default function App() {
             <nav>
               <NavLink to="/" end>Início</NavLink>
               <NavLink to="/socios">Sócios</NavLink>
+              <NavLink to="/fecho">Fecho do mês</NavLink>
               <NavLink to="/estatisticas">Estatísticas</NavLink>
               <NavLink to="/planos">Planos</NavLink>
-              <button className="nav-sair" onClick={sair}>Sair</button>
             </nav>
+            <button className="nav-sair" onClick={sair}>Sair</button>
           </div>
         </header>
         <main className="wrap conteudo">
@@ -99,6 +101,7 @@ export default function App() {
             <Route path="/socios/relatorio" element={<RelatorioSocios />} />
             <Route path="/socios/:id" element={<SocioFicha />} />
             <Route path="/socios/:id/editar" element={<SocioForm />} />
+            <Route path="/fecho" element={<Fecho />} />
             <Route path="/estatisticas" element={<Estatisticas />} />
             <Route path="/planos" element={<Planos />} />
             <Route path="*" element={<Navigate to="/" replace />} />

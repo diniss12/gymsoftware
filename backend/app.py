@@ -206,6 +206,18 @@ def resumo_receita():
     }
 
 
+@app.get("/resumo/fecho")
+def resumo_fecho():
+    """Fecho do mes ?mes=AAAA-MM (por omissao, o atual): caixa por metodo e
+    mensalidades por pagar. Meses futuros nao tem fecho."""
+    hoje = v.hoje().isoformat()
+    mes = app.current_event.get_query_string_value("mes") or hoje[:7]
+    v.mes({"mes": mes}, "mes")
+    if mes > hoje[:7]:
+        raise ErroApi(400, "Ainda não há fecho de meses futuros")
+    return regras.fecho_mes(repo.listar_socios(), repo.listar_periodos(), repo.listar_pagamentos("0000-00"), mes, hoje)
+
+
 # ================================================================ pagamentos
 @app.get("/pagamentos")
 def listar_pagamentos():

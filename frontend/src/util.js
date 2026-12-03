@@ -56,6 +56,33 @@ export const SEXOS = { M: 'Masculino', F: 'Feminino' }
 
 export const vezes = (p) => (p?.vezesPorSemana ? `${p.vezesPorSemana}× semana` : 'Livre')
 
+const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+
+/**
+ * Socios ativos que fazem anos nos proximos `dias` dias (hoje incluido),
+ * do mais proximo para o mais distante. Atravessa o fim do ano (dezembro ->
+ * janeiro). Quem nasceu a 29/02 festeja a 28/02 nos anos nao bissextos.
+ * Devolve [{ socio, em: 0 = hoje, rotulo: 'Hoje' | 'Amanhã' | 'sáb, 6/12', faz }]
+ */
+export function proximosAniversarios(socios, hoje = hojeISO(), dias = 7) {
+  const [hy, hm, hd] = hoje.split('-').map(Number)
+  const bissexto = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+  const lista = []
+  for (let i = 0; i < dias; i++) {
+    const d = new Date(hy, hm - 1, hd + i, 12) // meio-dia: imune a mudancas de hora
+    const y = d.getFullYear()
+    const md = `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+    const rotulo = i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : `${DIAS_SEMANA[d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}`
+    for (const s of socios) {
+      if (s.estado !== 'ATIVO' || !s.dataNascimento) continue
+      let nasc = s.dataNascimento.slice(5)
+      if (nasc === '02-29' && !bissexto(y)) nasc = '02-28'
+      if (nasc === md) lista.push({ socio: s, em: i, rotulo, faz: y - Number(s.dataNascimento.slice(0, 4)) })
+    }
+  }
+  return lista
+}
+
 // ================================================================ meses e pagamentos
 export const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 

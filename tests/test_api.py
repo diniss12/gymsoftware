@@ -406,3 +406,28 @@ def test_resumos_e_situacao_na_ficha(monkeypatch):
     _, ficha = pedido("GET", f"/socios/{a['id']}")
     assert ficha["situacao"]["emAtraso"] == []
     assert [(m["mes"], m["prazo"]) for m in ficha["situacao"]["dentroDoPrazo"]] == [("2027-01", "2027-02-08")]
+
+
+def test_fecho_do_mes(monkeypatch):
+    from datetime import date
+
+    monkeypatch.setattr(validacao, "hoje", lambda: date(2027, 1, 5))
+    plano = criar_plano(3, 2500)
+    _, a = pedido("POST", "/socios", dados_socio(plano["id"]))
+    _, b = pedido("POST", "/socios", dados_socio(plano["id"], nif=NIF_B, nome="Bruno"))
+    pedido("POST", f"/socios/{a['id']}/pagamentos", pagamento("2026-12", metodo="DINHEIRO", dataPagamento="2027-01-02"))
+
+    # Sem ?mes: o mes atual (janeiro). Entrou o pagamento de dezembro feito a 2 de janeiro.
+    s, r = pedido("GET", "/resumo/fecho")
+    assert s == 200, r
+    assert r["mes"] == "2027-01"
+    assert r["caixa"]["total"] == 2500 and r["caixa"]["pagamentos"][0]["mes"] == "2026-12"
+
+    s, r = pedido("GET", "/resumo/fecho", query={"mes": "2026-12"})
+    assert s == 200, r
+    assert r["caixa"]["n"] == 0
+    assert r["mensalidades"]["pagas"] == {"n": 1, "valor": 2500}
+    assert [d["nome"] for d in r["mensalidades"]["porPagar"]["socios"]] == ["Bruno"]
+
+    assert pedido("GET", "/resumo/fecho", query={"mes": "2027-02"})[0] == 400  # futuro
+    assert pedido("GET", "/resumo/fecho", query={"mes": "janeiro"})[0] == 400

@@ -170,3 +170,69 @@ def receita_prevista_por_mes(periodos: list[dict], hoje: str, n: int = 12) -> li
         linhas.append({"mes": mes, "receita": receita, "socios": socios})
     primeiro = next((i for i, l in enumerate(linhas) if l["socios"] > 0), n)
     return linhas[min(primeiro, n - 6):]
+
+
+def fecho_mes(socios: list[dict], periodos: list[dict], pagamentos: list[dict], mes: str, hoje: str) -> dict:
+    """Fecho do mes `mes` (AAAA-MM), para bater certo com a caixa e para a contabilidade.
+
+    Duas perguntas diferentes, por isso dois blocos:
+    - caixa: o dinheiro que ENTROU nesse mes (pela dataPagamento), por metodo,
+      seja de que mensalidade for (pagar outubro em novembro conta em novembro).
+    - mensalidades: a mensalidade DESSE mes. Quanto se devia, quanto ja foi
+      pago (seja quando for) e quem ainda nao pagou.
+    `pagamentos` tem de incluir todos (os do mes e os pagos noutros meses).
+    """
+    por_id = {s["id"]: s for s in socios}
+    nome = lambda sid: por_id.get(sid, {}).get("nome", "—")  # noqa: E731
+
+    entrou = [p for p in pagamentos if p["dataPagamento"][:7] == mes and p["dataPagamento"] <= hoje]
+    entrou.sort(key=lambda p: (p["dataPagamento"], nome(p["socioId"])))
+    caixa = {
+        "total": sum(p["valor"] for p in entrou),
+        "n": len(entrou),
+        "metodos": [
+            {"metodo": m, "valor": sum(p["valor"] for p in entrou if p["metodo"] == m), "n": sum(1 for p in entrou if p["metodo"] == m)}
+            for m in METODOS
+        ],
+        "pagamentos": [
+            {"socioId": p["socioId"], "nome": nome(p["socioId"]), "mes": p["mes"], "valor": p["valor"],
+             "metodo": p["metodo"], "dataPagamento": p["dataPagamento"]}
+            for p in entrou
+        ],
+    }
+
+    cobrado = mes >= INICIO_COBRANCA
+    pagos = {p["socioId"]: p for p in pagamentos if p["mes"] == mes}
+    previsto, n_socios, por_pagar = 0, 0, []
+    if cobrado:
+        for sid, lista in _agrupar(periodos, "socioId").items():
+            plano = plano_do_mes(lista, mes)
+            if not plano:
+                continue
+            previsto += plano["precoMensal"]
+            n_socios += 1
+            if sid not in pagos:
+                s = por_id.get(sid, {})
+                por_pagar.append({
+                    "socioId": sid,
+                    "nome": s.get("nome", "—"),
+                    "estado": s.get("estado"),
+                    "valor": plano["precoMensal"],
+                    "emAtraso": prazo(mes) < hoje,
+                })
+    por_pagar.sort(key=lambda d: d["nome"])
+
+    return {
+        "mes": mes,
+        "hoje": hoje,
+        "prazo": prazo(mes),
+        "cobrado": cobrado,
+        "inicioCobranca": INICIO_COBRANCA,
+        "caixa": caixa,
+        "mensalidades": {
+            "previsto": previsto,
+            "nSocios": n_socios,
+            "pagas": {"n": len(pagos), "valor": sum(p["valor"] for p in pagos.values())},
+            "porPagar": {"n": len(por_pagar), "valor": sum(d["valor"] for d in por_pagar), "socios": por_pagar},
+        },
+    }

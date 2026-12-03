@@ -139,6 +139,54 @@ def test_resumo_sem_socios():
     assert r["atrasos"] == [] and r["totalAtraso"] == 0 and r["recebidoMes"] == 0
 
 
+# ---------------------------------------------------------------- fecho do mes
+def test_fecho_mes_separa_caixa_de_mensalidades():
+    socios = [
+        {"id": "a", "nome": "Ana", "estado": "ATIVO"},
+        {"id": "b", "nome": "Bruno", "estado": "INATIVO"},
+        {"id": "c", "nome": "Carla", "estado": "ATIVO"},
+    ]
+    periodos = [
+        per("2026-11-01", socio="a", preco=2100),
+        per("2026-11-01", "2026-12-15", socio="b", preco=3000),  # saiu a meio de dezembro: deve dezembro
+        per("2026-11-01", socio="c", preco=2500),
+    ]
+    pagamentos = [
+        pag("2026-11", 2500, "2026-12-02", socio="c"),  # novembro pago em dezembro: caixa de dezembro
+        {**pag("2026-12", 2500, "2026-12-20", socio="c"), "metodo": "MBWAY"},
+        pag("2026-12", 2100, "2027-01-03", socio="a"),  # dezembro pago em janeiro: mensalidade paga, caixa de janeiro
+    ]
+    r = regras.fecho_mes(socios, periodos, pagamentos, "2026-12", "2027-01-10")
+
+    assert r["prazo"] == "2027-01-08" and r["cobrado"] is True
+    assert r["caixa"]["total"] == 5000 and r["caixa"]["n"] == 2
+    assert r["caixa"]["metodos"] == [
+        {"metodo": "MBWAY", "valor": 2500, "n": 1},
+        {"metodo": "DINHEIRO", "valor": 2500, "n": 1},
+    ]
+    assert [(p["nome"], p["mes"]) for p in r["caixa"]["pagamentos"]] == [("Carla", "2026-11"), ("Carla", "2026-12")]
+
+    m = r["mensalidades"]
+    assert m["previsto"] == 7600 and m["nSocios"] == 3
+    assert m["pagas"] == {"n": 2, "valor": 4600}
+    assert m["porPagar"]["n"] == 1 and m["porPagar"]["valor"] == 3000
+    assert m["porPagar"]["socios"] == [
+        {"socioId": "b", "nome": "Bruno", "estado": "INATIVO", "valor": 3000, "emAtraso": True},
+    ]
+
+
+def test_fecho_mes_no_prazo_e_antes_da_cobranca():
+    socios = [{"id": "a", "nome": "Ana", "estado": "ATIVO"}]
+    periodos = [per("2026-10-01", socio="a")]
+    # Dezembro visto a 5 de janeiro: ainda dentro do prazo (ate 8)
+    r = regras.fecho_mes(socios, periodos, [], "2026-12", "2027-01-05")
+    assert r["mensalidades"]["porPagar"]["socios"][0]["emAtraso"] is False
+    # Outubro e anterior ao inicio da cobranca: nada e devido
+    r = regras.fecho_mes(socios, periodos, [], "2026-10", "2027-01-05")
+    assert r["cobrado"] is False
+    assert r["mensalidades"]["previsto"] == 0 and r["mensalidades"]["porPagar"]["n"] == 0
+
+
 # ---------------------------------------------------------------- receita prevista
 def test_receita_prevista_mostra_pelo_menos_6_meses():
     periodos = [per("2026-11-10", socio="a", preco=2100), per("2026-11-20", socio="b", preco=3000)]

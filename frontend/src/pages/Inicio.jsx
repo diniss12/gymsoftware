@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useDados } from '../dados.jsx'
-import { MESES, dataPt, euros, hojeISO, mesCurto, mesNome } from '../util.js'
+import { MESES, dataPt, euros, hojeISO, mesCurto, mesNome, proximosAniversarios } from '../util.js'
 import { Aguardar, Cabecalho, Erro } from './comum.jsx'
 
 export default function Inicio() {
@@ -58,6 +58,8 @@ function Painel() {
             </div>
           </div>
 
+          <Aniversarios socios={socios} />
+
           <h2 className="subtitulo">Mensalidades em atraso</h2>
           <p className="texto-ajuda">
             A mensalidade de cada mês pode ser paga até ao dia {r.diaLimite} do mês seguinte. Depois disso aparece aqui.
@@ -98,5 +100,28 @@ function Painel() {
         </>
       )}
     </>
+  )
+}
+
+/** Quem faz anos nos proximos 7 dias (calculado no browser, sobre a lista ja carregada). */
+function Aniversarios({ socios }) {
+  const lista = proximosAniversarios(socios)
+  return (
+    <section className="cartao cartao-aniv">
+      <h2 className="cartao-titulo">Aniversários esta semana</h2>
+      {lista.length === 0 ? (
+        <p className="muted">Ninguém faz anos nos próximos 7 dias.</p>
+      ) : (
+        <ul className="aniversarios aniversarios-semana">
+          {lista.map(({ socio, em, rotulo, faz }) => (
+            <li key={socio.id} className={em === 0 ? 'aniv-hoje' : undefined}>
+              <span className="aniv-dia">{rotulo}</span>
+              <Link to={`/socios/${socio.id}`}>{socio.nome}</Link>
+              <span className="muted">faz {faz}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }

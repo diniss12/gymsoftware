@@ -28,6 +28,10 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Telemovel: sem zoom por duplo toque (o zoom com dois dedos continua) e sem o
+   iPhone aumentar o texto sozinho ao rodar o ecra. */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 body {
   background: var(--bg);
   color: var(--text);
@@ -132,7 +136,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav nav a:hover { color: var(--text); }
 .nav nav a.active { color: var(--text); border-bottom-color: var(--red); }
 .nav-sair {
-  margin-left: auto; align-self: center; background: none; border: 0; cursor: pointer;
+  margin-left: auto; align-self: center; flex-shrink: 0; background: none; border: 0; cursor: pointer;
   font-size: .875rem; color: var(--muted); padding: 6px 10px; border-radius: var(--raio);
 }
 .nav-sair:hover { color: var(--text); background: var(--subtle); }
@@ -149,6 +153,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .subtitulo { font-size: 1rem; font-weight: 600; margin: 36px 0 12px; }
 .texto-ajuda { font-size: .8125rem; color: var(--muted); margin: -6px 0 14px; max-width: 75ch; }
 .rodape { margin: 12px 0 0; }
+.subtitulo-acoes { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 36px 0 12px; }
+.subtitulo-acoes .subtitulo { margin: 0; }
+.btn-texto-neutro:hover { color: var(--text); background: var(--subtle); }
+
+/* fecho do mes: escolher o mes */
+.seletor-mes { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+.seletor-mes .btn { width: 38px; height: 38px; padding: 0; font-size: 1.2rem; }
+.conteudo .seletor-mes input { width: 180px; }
 
 .aviso {
   padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--raio);
@@ -197,6 +209,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tabela td { padding: 11px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
 .tabela tr:last-child td { border-bottom: 0; }
+.tabela tfoot td { font-weight: 600; border-top: 1px solid var(--line-forte); background: #fafaf8; }
 .tabela td a { text-decoration: none; font-weight: 500; }
 .tabela-clicavel tbody tr { cursor: pointer; }
 .tabela-clicavel tbody tr:hover { background: #fafaf8; }
@@ -300,6 +313,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .aniversarios a { text-decoration: none; font-weight: 500; }
 .aniversarios a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .aniv-dia { font-variant-numeric: tabular-nums; color: var(--muted); }
+/* Inicio: aniversarios dos proximos 7 dias */
+.cartao-aniv { margin-top: 4px; }
+.aniversarios-semana li { grid-template-columns: 6.5rem 1fr auto; }
+.aniv-hoje .aniv-dia { color: var(--text); font-weight: 600; }
 
 /* ------------------------------------------------------------------ assistente
    Botao flutuante (canto inferior direito) + barra lateral com o chat. */
@@ -344,7 +361,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .chat-msg { display: grid; gap: 8px; max-width: 88%; }
 .chat-user { justify-self: end; }
 .chat-assistant { justify-self: start; }
-.chat-bolha { padding: 9px 13px; border-radius: 10px; font-size: .875rem; white-space: pre-wrap; line-height: 1.5; }
+.chat-bolha { padding: 9px 13px; border-radius: 10px; font-size: .875rem; white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
 .chat-user .chat-bolha { background: var(--primario); color: #fff; border-bottom-right-radius: 3px; }
 .chat-assistant .chat-bolha { background: var(--subtle); border-bottom-left-radius: 3px; }
 .chat-form { display: flex; gap: 8px; }
@@ -406,13 +423,61 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* ------------------------------------------------------------------ telemovel */
+/* Ecras tateis: campos com 16px. Abaixo disso o iPhone faz zoom ao tocar no campo. */
+@media (pointer: coarse) {
+  .conteudo input, .conteudo select, .conteudo textarea, .ia-painel input { font-size: 16px; height: 44px; }
+  .conteudo textarea { height: auto; }
+  .conteudo input[type="checkbox"], .conteudo input[type="radio"] { height: 16px; }
+  .seletor-mes .btn { width: 44px; height: 44px; }
+}
+
 @media (max-width: 760px) {
-  .nav .wrap { gap: 16px; }
-  .nav nav { overflow-x: auto; }
-  .nav nav a { padding: 0 8px; }
+  /* Menu em duas linhas: logo + Sair em cima, separadores por baixo (deslizam se nao couberem). */
+  .nav .wrap { flex-wrap: wrap; gap: 0; height: auto; }
+  .nav-logo { order: 1; height: 48px; display: flex; align-items: center; }
+  .nav-sair { order: 2; }
+  .nav nav {
+    order: 3; flex: 0 0 100%; height: 44px; overflow-x: auto; scrollbar-width: none;
+    flex-basis: calc(100% + 40px); margin: 0 -20px; padding: 0 12px; border-top: 1px solid var(--line);
+  }
+  .nav nav::-webkit-scrollbar { display: none; }
+  .nav nav a { padding: 0 10px; white-space: nowrap; }
+
+  .conteudo { padding: 20px 0 96px; }
+  .titulo { font-size: 1.3rem; }
+  .cabecalho { margin-bottom: 18px; }
+  .subtitulo, .subtitulo-acoes { margin-top: 28px; }
+  .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { padding: 12px 14px; }
+  .tile-valor { font-size: 1.3rem; }
+  .tabela th, .tabela td { padding: 10px 12px; }
+  .cartao { padding: 16px; }
   .filtros { grid-template-columns: 1fr 1fr; }
   .filtros input { grid-column: 1 / -1; }
-  .formulario fieldset { grid-template-columns: 1fr; }
+  .formulario fieldset { grid-template-columns: 1fr; padding: 16px; }
   .col-2 { grid-column: auto; }
   .ficha-grelha, .graficos { grid-template-columns: 1fr; }
+  .dados { gap: 6px 16px; }
+  .colunas { height: 180px; }
+  .coluna-valor { font-size: .625rem; }
+  .relatorio { padding: 16px; }
+  .conteudo .seletor-mes input { flex: 1; width: auto; min-width: 0; }
+
+  /* Assistente: ecra inteiro; a pagina por tras nao desliza */
+  html.ia-aberto, html.ia-aberto body { overflow: hidden; }
+  .ia-botao { right: 16px; bottom: 16px; }
+  .ia-painel { width: 100%; border-left: 0; box-shadow: none; }
+  .ia-cabecalho { height: 56px; padding: 0 8px 0 16px; }
+  .ia-fechar { width: 44px; height: 44px; font-size: 1.7rem; }
+  .ia-corpo { padding: 14px 12px; overscroll-behavior: contain; }
+  .ia-rodape { padding: 10px 12px 12px; }
+  .chat-msg { max-width: 92%; }
+  .chat-bolha { font-size: .9375rem; }
+  .chat-sugestoes .btn { height: auto; min-height: 40px; padding: 8px 12px; white-space: normal; text-align: left; }
+  .chat-form .btn { height: 44px; }
+}
+
+/* Telemovel muito estreito (iPhone SE, 320-360 px): indicadores numa coluna */
+@media (max-width: 380px) {
+  .tiles { grid-template-columns: 1fr; }
 }

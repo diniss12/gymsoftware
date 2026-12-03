@@ -23,6 +23,32 @@ function historicoParaModelo(mensagens) {
   return mensagens.filter((m) => !m.semResposta).map(({ role, texto }) => ({ role, texto }))
 }
 
+// Ecra tatil (telemovel/tablet): nao abre o teclado sozinho, para nao tapar o chat.
+const tatil = () => window.matchMedia('(pointer: coarse)').matches
+
+/** No telemovel, o teclado tapa o fundo do ecra mas nao encolhe os elementos
+ *  "fixed" (sobretudo no iPhone). Ajusta o painel a parte visivel do ecra
+ *  (visualViewport), para o campo de texto ficar sempre por cima do teclado. */
+function useAjustarAoTeclado(ref, ativo) {
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!ativo || !vv) return
+    const ajustar = () => {
+      const el = ref.current
+      if (!el) return
+      el.style.height = `${vv.height}px`
+      el.style.top = `${vv.offsetTop}px`
+    }
+    ajustar()
+    vv.addEventListener('resize', ajustar)
+    vv.addEventListener('scroll', ajustar)
+    return () => {
+      vv.removeEventListener('resize', ajustar)
+      vv.removeEventListener('scroll', ajustar)
+    }
+  }, [ref, ativo])
+}
+
 function IconeIA() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
@@ -39,20 +65,30 @@ export default function Assistente() {
   const [texto, setTexto] = useState('')
   const [aPensar, setAPensar] = useState(false)
   const [erro, setErro] = useState('')
-  const fim = useRef(null)
+  const painel = useRef(null)
+  const corpo = useRef(null)
   const campo = useRef(null)
 
-  // Esc fecha; ao abrir, o cursor vai para o campo de texto.
+  useAjustarAoTeclado(painel, aberto)
+
+  // Esc fecha; ao abrir, o cursor vai para o campo de texto (so com rato/teclado).
+  // No telemovel o painel ocupa o ecra todo: a pagina por tras deixa de deslizar.
   useEffect(() => {
     if (!aberto) return
-    campo.current?.focus()
+    if (!tatil()) campo.current?.focus()
     const tecla = (e) => e.key === 'Escape' && setAberto(false)
     window.addEventListener('keydown', tecla)
-    return () => window.removeEventListener('keydown', tecla)
+    document.documentElement.classList.add('ia-aberto')
+    return () => {
+      window.removeEventListener('keydown', tecla)
+      document.documentElement.classList.remove('ia-aberto')
+    }
   }, [aberto])
 
+  // Desce ate a ultima mensagem (so dentro do painel, sem mexer na pagina).
   useEffect(() => {
-    fim.current?.scrollIntoView({ block: 'end' })
+    const el = corpo.current
+    if (el) el.scrollTop = el.scrollHeight
   }, [mensagens, aPensar, aberto])
 
   async function enviar(pergunta) {
@@ -73,7 +109,9 @@ export default function Assistente() {
       setTexto(t)
     } finally {
       setAPensar(false)
-      campo.current?.focus()
+      // No telemovel fecha o teclado para se ver a resposta; no computador continua a escrever.
+      if (tatil()) campo.current?.blur()
+      else campo.current?.focus()
     }
   }
 
@@ -86,7 +124,7 @@ export default function Assistente() {
   }
 
   return (
-    <aside className="ia-painel" role="dialog" aria-label="Assistente">
+    <aside ref={painel} className="ia-painel" role="dialog" aria-label="Assistente">
       <header className="ia-cabecalho">
         <span className="ia-titulo"><IconeIA /> Assistente</span>
         <div className="ia-acoes">
@@ -99,7 +137,7 @@ export default function Assistente() {
         </div>
       </header>
 
-      <div className="ia-corpo">
+      <div ref={corpo} className="ia-corpo">
         {mensagens.length === 0 && (
           <div className="chat-vazio">
             <p className="muted">Pergunta sobre sócios, pagamentos e receita, ou regista um pagamento ("o João pagou novembro em dinheiro").</p>
@@ -117,7 +155,6 @@ export default function Assistente() {
           </div>
         ))}
         {aPensar && <div className="chat-msg chat-assistant"><div className="chat-bolha muted">A pensar…</div></div>}
-        <div ref={fim} />
       </div>
 
       <footer className="ia-rodape">
@@ -130,6 +167,8 @@ export default function Assistente() {
             placeholder="Escreve uma pergunta…"
             maxLength={2000}
             disabled={aPensar}
+            autoComplete="off"
+            enterKeyHint="send"
             aria-label="Pergunta"
           />
           <button className="btn btn-primario" disabled={aPensar || !texto.trim()}>Enviar</button>
